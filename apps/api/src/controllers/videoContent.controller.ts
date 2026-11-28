@@ -2,6 +2,30 @@ import { Request, Response } from 'express';
 import { VideoContent } from '../models/VideoContent';
 import { pointsToUsd } from '@adpayon/shared';
 
+function resolveYoutubeThumbnailUrl(videoUrl: string): string {
+  if (!videoUrl || typeof videoUrl !== 'string') return '';
+  try {
+    const u = new URL(videoUrl.trim());
+    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+    let id = '';
+    if (host === 'youtu.be') {
+      id = u.pathname.split('/').filter(Boolean)[0] || '';
+    } else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+      if (u.pathname === '/watch') {
+        id = u.searchParams.get('v') || '';
+      } else {
+        const parts = u.pathname.split('/').filter(Boolean);
+        if (parts.length >= 2 && ['shorts', 'embed', 'live', 'v'].includes(parts[0])) {
+          id = parts[1];
+        }
+      }
+    }
+    return /^[a-zA-Z0-9_-]{11}$/.test(id) ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : '';
+  } catch {
+    return '';
+  }
+}
+
 // Public/User: List published videos
 export async function getPublishedVideos(req: Request, res: Response): Promise<void> {
   try {
@@ -18,7 +42,7 @@ export async function getPublishedVideos(req: Request, res: Response): Promise<v
       data: videos.map((v) => ({
         id: v._id.toString(),
         title: v.title,
-        thumbnailUrl: v.thumbnailUrl,
+        thumbnailUrl: resolveYoutubeThumbnailUrl(v.videoUrl) || v.thumbnailUrl || '',
         videoUrl: v.videoUrl,
         category: v.category,
         durationSeconds: v.durationSeconds,
@@ -45,7 +69,7 @@ export async function adminListVideos(req: Request, res: Response): Promise<void
       data: videos.map((v) => ({
         id: v._id.toString(),
         title: v.title,
-        thumbnailUrl: v.thumbnailUrl,
+        thumbnailUrl: resolveYoutubeThumbnailUrl(v.videoUrl) || v.thumbnailUrl || '',
         videoUrl: v.videoUrl,
         category: v.category,
         durationSeconds: v.durationSeconds,
@@ -68,7 +92,6 @@ export async function adminCreateVideo(req: Request, res: Response): Promise<voi
   try {
     const {
       title,
-      thumbnailUrl,
       videoUrl,
       category,
       durationSeconds,
@@ -79,15 +102,16 @@ export async function adminCreateVideo(req: Request, res: Response): Promise<voi
       displayOrder,
     } = req.body;
 
-    if (!title || !thumbnailUrl || !videoUrl) {
-      res.status(400).json({ success: false, error: { message: 'Title, thumbnailUrl, and videoUrl are required' } });
+    if (!title || !videoUrl) {
+      res.status(400).json({ success: false, error: { message: 'Title and videoUrl are required' } });
       return;
     }
 
+    const resolvedThumb = resolveYoutubeThumbnailUrl(videoUrl);
     const points = Number(rewardPoints) || 0;
     const video = new VideoContent({
       title,
-      thumbnailUrl,
+      thumbnailUrl: resolvedThumb,
       videoUrl,
       category: category || 'General',
       durationSeconds: Number(durationSeconds) || 60,
@@ -135,7 +159,6 @@ export async function adminUpdateVideo(req: Request, res: Response): Promise<voi
 
     const {
       title,
-      thumbnailUrl,
       videoUrl,
       category,
       durationSeconds,
@@ -147,8 +170,10 @@ export async function adminUpdateVideo(req: Request, res: Response): Promise<voi
     } = req.body;
 
     if (title !== undefined) video.title = title;
-    if (thumbnailUrl !== undefined) video.thumbnailUrl = thumbnailUrl;
-    if (videoUrl !== undefined) video.videoUrl = videoUrl;
+    if (videoUrl !== undefined) {
+      video.videoUrl = videoUrl;
+      video.thumbnailUrl = resolveYoutubeThumbnailUrl(videoUrl);
+    }
     if (category !== undefined) video.category = category;
     if (durationSeconds !== undefined) video.durationSeconds = Number(durationSeconds);
     if (instructions !== undefined) video.instructions = instructions;

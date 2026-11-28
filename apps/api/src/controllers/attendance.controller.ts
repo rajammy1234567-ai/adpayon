@@ -1,12 +1,21 @@
 import { Request, Response } from 'express';
 import { AttendanceRecord } from '../models/AttendanceRecord';
+import { AppConfig } from '../models/AppConfig';
 import { User } from '../models/User';
 import { WalletLedgerEntry } from '../models/WalletLedgerEntry';
 import { POINTS_PER_USD, pointsToUsd, pointsToPaise } from '@adpayon/shared';
 import mongoose from 'mongoose';
 
-// Standard 7-day reward cycle in integer points (1,000 pts = $1 USD)
-const CYCLE_REWARDS = [10, 20, 30, 50, 75, 100, 250];
+// Default 7-day reward cycle in coins (1,000 coins = ₹10 INR)
+const DEFAULT_CYCLE_REWARDS = [5, 10, 15, 20, 25, 30, 50];
+
+async function getCycleRewards(session?: mongoose.ClientSession): Promise<number[]> {
+  const cfg = await AppConfig.findOne({ key: 'global' }).session(session || null).lean();
+  if (cfg && Array.isArray(cfg.attendanceRewards) && cfg.attendanceRewards.length === 7) {
+    return cfg.attendanceRewards;
+  }
+  return DEFAULT_CYCLE_REWARDS;
+}
 
 function getTodayString(): string {
   // Use UTC YYYY-MM-DD for consistency
@@ -30,10 +39,11 @@ export async function getAttendanceStatus(req: Request, res: Response): Promise<
     const todayStr = getTodayString();
     const yesterdayStr = getYesterdayString();
 
-    const [todayRecord, yesterdayRecord, userRecord] = await Promise.all([
+    const [todayRecord, yesterdayRecord, userRecord, cycleRewards] = await Promise.all([
       AttendanceRecord.findOne({ userId, date: todayStr }),
       AttendanceRecord.findOne({ userId, date: yesterdayStr }),
       User.findById(userId).select('streakCount'),
+      getCycleRewards(),
     ]);
 
     const claimedToday = !!todayRecord;
@@ -54,7 +64,7 @@ export async function getAttendanceStatus(req: Request, res: Response): Promise<
       dayOfCycle = 1;
     }
 
-    const cycleDays = CYCLE_REWARDS.map((points, index) => {
+    const cycleDays = cycleRewards.map((points, index) => {
       const dayNum = index + 1;
       const isClaimed = claimedToday ? dayNum <= dayOfCycle : dayNum < dayOfCycle;
       const isToday = dayNum === dayOfCycle;
@@ -69,7 +79,7 @@ export async function getAttendanceStatus(req: Request, res: Response): Promise<
       };
     });
 
-    const todayPoints = CYCLE_REWARDS[dayOfCycle - 1];
+    const todayPoints = cycleRewards[dayOfCycle - 1];
 
     res.json({
       success: true,
@@ -136,7 +146,8 @@ export async function claimAttendance(req: Request, res: Response): Promise<void
       dayOfCycle = 1;
     }
 
-    const pointsAwarded = CYCLE_REWARDS[dayOfCycle - 1];
+    const cycleRewards = await getCycleRewards(session);
+    const pointsAwarded = cycleRewards[dayOfCycle - 1];
     const usdValue = pointsToUsd(pointsAwarded);
 
     // Create attendance record with PENDING_REVIEW

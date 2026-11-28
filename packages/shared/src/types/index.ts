@@ -290,8 +290,23 @@ export interface OfferCompletionConditions {
   completionCodeRequired?: boolean;
 }
 
+export type OfferVerificationMode = 'MANUAL_PROOF' | 'OFFER18_TRACKED';
+
+export interface Offer18Config {
+  offerId?: string;
+  campaignId?: string;
+  trackingUrlTemplate?: string;
+  clickParamName?: string;
+  advertiserPayout?: number;
+  advertiserCurrency?: string;
+  status?: string;
+  importedAt?: string;
+}
+
 export interface Offer {
   content?: OfferContent;
+  verificationMode?: OfferVerificationMode;
+  offer18?: Offer18Config;
   personalStats?: { earningsPaise: number; totalLeads: number; totalSales: number };
   submission?: { id: string; status: string; reviewNotes?: string };
   id: string;
@@ -723,16 +738,48 @@ export interface AttendanceStatusResponse {
 // Sponsored Banners
 // ============================================================================
 
+export type BannerPlacement = 'HOME_CAROUSEL' | 'HOME_SPONSORED' | 'OFFERS_BANNER';
+export type BannerMediaType = 'IMAGE' | 'VIDEO';
+export type BannerDestinationType =
+  | 'NONE'
+  | 'OFFER'
+  | 'CATEGORY'
+  | 'INTERNAL_SCREEN'
+  | 'EXTERNAL_URL'
+  | 'CAMPAIGN_DETAIL';
+export type BannerStatus = 'DRAFT' | 'PUBLISHED' | 'PAUSED';
+export type BannerCropFocus = 'center' | 'top' | 'bottom';
+
 export interface SponsoredBannerItem {
   id: string;
   title: string;
-  imageUrl: string;
-  destinationUrl?: string;
+  campaignName?: string;
+  companyName?: string;
   sponsorName: string;
-  ctaText?: string;
+  imageUrl: string;
+  mediaUrl?: string;
+  mediaType?: BannerMediaType;
+  logoUrl?: string;
+  headline?: string;
+  description?: string;
+  hideOverlayText?: boolean;
+  cropFocus?: BannerCropFocus;
+  isVerifiedPartner?: boolean;
+  placements?: BannerPlacement[];
+  destinationType?: BannerDestinationType;
+  targetOfferId?: string;
   targetCategory?: string;
+  targetScreen?: string;
+  destinationUrl?: string;
+  detailPhotoUrl?: string;
+  detailDescription?: string;
+  detailCtaText?: string;
+  ctaText?: string;
+  status?: BannerStatus;
   active: boolean;
   displayOrder: number;
+  startDate?: string;
+  endDate?: string;
   clicksCount?: number;
   impressionsCount?: number;
   createdAt: string;

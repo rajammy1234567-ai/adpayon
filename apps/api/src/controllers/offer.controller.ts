@@ -82,6 +82,8 @@ export async function getOffers(req: Request, res: Response): Promise<void> {
       additionalNotes: o.additionalNotes || '',
       trainingLinks: o.trainingLinks || [],
       content: o.content || {},
+      verificationMode: o.verificationMode || 'MANUAL_PROOF',
+      offer18: o.offer18 || undefined,
       faqs: o.faqs || [],
       completionConditions: o.completionConditions,
       completionsCount: o.completionsCount || 0,
@@ -150,6 +152,8 @@ export async function getOfferByIdOrSlug(req: Request, res: Response): Promise<v
         additionalNotes: o.additionalNotes || '',
         trainingLinks: o.trainingLinks || [],
         content: o.content || {},
+      verificationMode: o.verificationMode || 'MANUAL_PROOF',
+      offer18: o.offer18 || undefined,
       faqs: o.faqs || [],
         completionConditions: o.completionConditions,
         completionsCount: o.completionsCount || 0,
@@ -358,6 +362,8 @@ export async function getAdminOffers(req: Request, res: Response): Promise<void>
       additionalNotes: o.additionalNotes || '',
       trainingLinks: o.trainingLinks || [],
       content: o.content || {},
+      verificationMode: o.verificationMode || 'MANUAL_PROOF',
+      offer18: o.offer18 || undefined,
       faqs: o.faqs || [],
       completionConditions: o.completionConditions,
       completionsCount: o.completionsCount || 0,
@@ -416,6 +422,8 @@ export async function createOffer(req: Request, res: Response): Promise<void> {
     trainingLinks,
     faqs,
     completionConditions,
+    verificationMode,
+    offer18,
   } = parsed.data;
 
   const rawSlug = parsed.data.slug || slugify(title);
@@ -457,6 +465,8 @@ export async function createOffer(req: Request, res: Response): Promise<void> {
       trainingLinks: trainingLinks || [],
       faqs: faqs || [],
       completionConditions,
+      verificationMode: verificationMode || 'MANUAL_PROOF',
+      offer18: offer18 || undefined,
     });
 
     res.status(201).json({
@@ -467,6 +477,8 @@ export async function createOffer(req: Request, res: Response): Promise<void> {
         slug: offer.slug,
         categoryId: offer.categoryId.toString(),
         description: offer.description,
+        verificationMode: offer.verificationMode,
+        offer18: offer.offer18,
         rewardPoints: offer.rewardPoints,
         status: offer.status,
         displayOrder: offer.displayOrder,
@@ -548,6 +560,8 @@ export async function updateOffer(req: Request, res: Response): Promise<void> {
     if (parsed.data.trainingLinks !== undefined) offer.trainingLinks = parsed.data.trainingLinks as any;
     if (parsed.data.faqs !== undefined) offer.faqs = parsed.data.faqs as any;
     if (parsed.data.completionConditions !== undefined) offer.completionConditions = parsed.data.completionConditions as any;
+    if (parsed.data.verificationMode !== undefined) offer.verificationMode = parsed.data.verificationMode;
+    if (parsed.data.offer18 !== undefined) offer.offer18 = parsed.data.offer18 as any;
 
     await offer.save();
 
@@ -560,6 +574,8 @@ export async function updateOffer(req: Request, res: Response): Promise<void> {
         categoryId: offer.categoryId.toString(),
         description: offer.description,
         rewardPoints: offer.rewardPoints,
+        verificationMode: offer.verificationMode,
+        offer18: offer.offer18,
         status: offer.status,
         displayOrder: offer.displayOrder,
         expiresAt: offer.expiresAt ? offer.expiresAt.toISOString() : null,

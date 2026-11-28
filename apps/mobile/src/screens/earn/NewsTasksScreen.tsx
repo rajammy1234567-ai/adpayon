@@ -1,291 +1,200 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Linking,
+  Image,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { formatUsd } from '@adpayon/shared';
-import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
-import { Header } from '../../components/ui/Header';
-import { Modal } from '../../components/ui/Modal';
-import { ProofImagePicker } from '../../components/ui/ProofImagePicker';
-import { HomeNewsSection } from '../../components/home/HomeNewsSection';
-import { THEME } from '../../constants/theme';
-import { getTaskFeedApi, submitTaskProofApi, TaskFeedItem } from '../../services/api/task.api';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { ArrowLeft, Clock } from 'lucide-react-native';
+import { RootStackParamList } from '../../navigation/types';
+import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
+import { useWalletStore } from '../../store/walletStore';
+import { fetchNewsFeedWithMetaApi, NewsFeedMeta } from '../../services/api/news.api';
+
+interface NewsItem {
+  id: string;
+  category: string;
+  headline: string;
+  source: string;
+  timeAgo: string;
+  rewardCoins: number;
+  imageUrl: string;
+  sourceUrl: string;
+  isSponsored?: boolean;
+}
 
 export const NewsTasksScreen: React.FC = () => {
-  const [tasks, setTasks] = useState<TaskFeedItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const bottomSpacing = useBottomTabSpacing() + 30;
+  const { availablePoints } = useWalletStore();
+
+  const [selectedCategory, setSelectedCategory] = useState('सभी');
   const [refreshing, setRefreshing] = useState(false);
+  const [allNews, setAllNews] = useState<NewsItem[]>([]);
+  const [feedMeta, setFeedMeta] = useState<NewsFeedMeta | null>(null);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
-  // Proof submission modal state
-  const [activeTask, setActiveTask] = useState<TaskFeedItem | null>(null);
-  const [isModalVisible, setIsModalVisible] = useState(false);
-  const [proofFileId, setProofFileId] = useState('');
-  const [proofUrl, setProofUrl] = useState('');
-  const [proofNotes, setProofNotes] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const categories = ['सभी', 'Cricket', 'Market/Trading', 'Gold', 'Finance'];
 
-  const loadNewsTasks = async () => {
+  const loadNews = async () => {
     try {
-      const res = await getTaskFeedApi();
-      if (res.success && res.data?.tasks) {
-        const articleTasks = res.data.tasks.filter(
-          (t) =>
-            t.category === 'ARTICLE_READ' ||
-            (t.instructions && t.instructions.toLowerCase().includes('article')) ||
-            (t.instructions && t.instructions.toLowerCase().includes('news'))
-        );
-        setTasks(articleTasks);
-      }
-    } catch (err: any) {
-      console.error('Failed to load news tasks:', err);
+      const { articles, meta } = await fetchNewsFeedWithMetaApi();
+      setFeedMeta(meta);
+      setFailedImages({});
+      setAllNews(
+        (articles || []).map((a: any) => ({
+          id: a.id || a._id,
+          category: a.category || 'general',
+          headline: a.title,
+          source: a.source || 'News Publisher',
+          timeAgo: a.publishedAt ? new Date(a.publishedAt).toLocaleDateString('en-IN') : 'Today',
+          rewardCoins: a.rewardPoints ?? 10,
+          imageUrl: typeof a.imageUrl === 'string' && /^https?:\/\//i.test(a.imageUrl) ? a.imageUrl : '',
+          sourceUrl: a.url || '',
+        }))
+      );
+    } catch {
+      setAllNews([]);
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    loadNewsTasks();
+    loadNews();
   }, []);
+
+  const filteredNews =
+    selectedCategory === 'सभी'
+      ? allNews
+      : allNews.filter((n) => n.category.toLowerCase() === selectedCategory.toLowerCase());
 
   const onRefresh = () => {
     setRefreshing(true);
-    loadNewsTasks();
-  };
-
-  const handleDirectReadNews = (task: TaskFeedItem) => {
-    const targetUrl =
-      task.externalActionUrl ||
-      task.articleReadConfig?.sourceUrl ||
-      'https://news.ycombinator.com';
-
-    Linking.openURL(targetUrl).catch(() => {
-      Alert.alert('Cannot Open Article', 'Unable to launch target article URL. Please check your connection.');
-    });
-  };
-
-  const handleOpenProofModal = (task: TaskFeedItem) => {
-    setActiveTask(task);
-    setProofFileId('');
-    setProofUrl(task.userSubmission?.proofUrl || '');
-    setProofNotes(task.userSubmission?.notes || '');
-    setIsModalVisible(true);
-  };
-
-  const handleSubmitProof = async () => {
-    if (!activeTask) return;
-    if (!proofFileId && !proofUrl) {
-      Alert.alert('Screenshot Required', 'Please attach a screenshot proof before submitting.');
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const res = await submitTaskProofApi(activeTask.id, {
-        proofFileId,
-        proofUrl,
-        notes: proofNotes.trim() || undefined,
-      });
-
-      if (res.success) {
-        setIsModalVisible(false);
-        setActiveTask(null);
-        setProofFileId('');
-        setProofUrl('');
-        setProofNotes('');
-        await loadNewsTasks();
-        Alert.alert(
-          'Submitted for Admin Review',
-          `Your article read screenshot has been submitted. +${activeTask.rewardPoints} PTS (${formatUsd(activeTask.rewardPoints * 0.001)} USD) will be credited upon approval.`
-        );
-      } else {
-        throw new Error(res.data?.message || 'Submission failed');
-      }
-    } catch (err: any) {
-      Alert.alert('Submission Error', err.message || 'Failed to submit proof. Please try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
+    loadNews();
   };
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
-      <Header
-        title="News Tasks"
-        subtitle="Read curated financial news & upload screenshot proof to earn points"
-      />
-
-      <FlatList
-        data={tasks}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={THEME.colors.primary}
-          />
-        }
-        ListHeaderComponent={
-          <View style={styles.bannerNotice}>
-            <Text style={styles.bannerNoticeText}>
-              📰 Read the full article, take a screenshot of key insights, and tap "Submit Proof" for verified reward points.
-            </Text>
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => navigation.goBack()}
+            style={styles.backButton}
+          >
+            <ArrowLeft size={20} color="#211A35" />
+          </TouchableOpacity>
+          <View>
+            <Text style={styles.headerTitle}>Read News</Text>
+            <Text style={styles.headerSubtitle}>ताज़ा हिंदी खबरें • 30 सेकंड पढ़ो, Points पाओ</Text>
           </View>
-        }
-        ListEmptyComponent={
-          loading ? (
-            <View style={styles.loaderBox}>
-              <ActivityIndicator size="large" color={THEME.colors.primary} />
-              <Text style={styles.loaderText}>Loading news tasks...</Text>
-            </View>
-          ) : (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyEmoji}>📰</Text>
-              <Text style={styles.emptyTitle}>No News Tasks Active</Text>
-              <Text style={styles.emptyDesc}>All active article reading campaigns have been completed. Check back soon!</Text>
-            </View>
-          )
-        }
-        renderItem={({ item }) => {
-          const subStatus = item.userSubmission?.status;
-          const rejectionReason = item.userSubmission?.rejectionReason;
+        </View>
 
-          return (
-            <Card variant="default" style={styles.taskCard}>
-              <View style={styles.cardHeader}>
-                <View style={styles.categoryBadge}>
-                  <Text style={styles.categoryBadgeText}>📰 NEWS REWARD</Text>
-                </View>
-                <View style={styles.rewardChip}>
-                  <Text style={styles.rewardPointsText}>+{item.rewardPoints} PTS</Text>
-                  <Text style={styles.rewardUsdText}>({formatUsd(item.rewardPoints * 0.001)})</Text>
-                </View>
-              </View>
-
-              <Text style={styles.taskTitle}>{item.title}</Text>
-              <Text style={styles.taskDesc} numberOfLines={2}>
-                {item.description || item.instructions || 'Read the article and upload proof.'}
-              </Text>
-
-              {/* Rejection Notice Banner */}
-              {subStatus === 'REJECTED' && rejectionReason ? (
-                <View style={styles.rejectionNoticeCard}>
-                  <Text style={styles.rejectionNoticeTitle}>⚠️ Submission Rejected by Reviewer</Text>
-                  <Text style={styles.rejectionNoticeText}>
-                    {rejectionReason}. Tap "Resubmit Proof" to upload a corrected capture.
-                  </Text>
-                </View>
-              ) : null}
-
-              {/* Dual Action Row: Read News button (direct URL) vs Submit Proof button */}
-              <View style={styles.dualActionRow}>
-                <Button
-                  title={`Read News (+${item.rewardPoints}) ↗️`}
-                  variant="primary"
-                  size="sm"
-                  onPress={() => handleDirectReadNews(item)}
-                  style={styles.actionBtn}
-                />
-                <Button
-                  title={
-                    subStatus === 'PENDING_REVIEW'
-                      ? 'Under Review ⏳'
-                      : subStatus === 'REJECTED'
-                      ? 'Resubmit Proof ⚠️'
-                      : subStatus === 'VERIFIED'
-                      ? 'Completed ✅'
-                      : 'Submit Proof 📤'
-                  }
-                  disabled={subStatus === 'VERIFIED'}
-                  variant={
-                    subStatus === 'REJECTED'
-                      ? 'danger'
-                      : subStatus === 'PENDING_REVIEW'
-                      ? 'secondary'
-                      : 'outline'
-                  }
-                  size="sm"
-                  onPress={() => handleOpenProofModal(item)}
-                  style={styles.actionBtn}
-                />
-              </View>
-            </Card>
-          );
-        }}
-        ListFooterComponent={
-          <View style={styles.footerSection}>
-            <View style={styles.divider} />
-            <Text style={styles.officialHeader}>Official Platform Announcements</Text>
-            <Text style={styles.officialSub}>
-              Informational updates from the AdPayOn executive team. Browsing official news does not earn task points.
-            </Text>
-            <HomeNewsSection />
+        {/* Coin Balance Chip */}
+        <View style={styles.coinChip}>
+          <View style={styles.coinIconBadge}>
+            <Text style={styles.coinIconText}>A</Text>
           </View>
-        }
-      />
+          <Text style={styles.coinAmount}>{availablePoints.toLocaleString()}</Text>
+        </View>
+      </View>
 
-      {/* Proof Submission Modal */}
-      <Modal
-        visible={isModalVisible}
-        onClose={() => {
-          if (!isSubmitting) {
-            setIsModalVisible(false);
-            setActiveTask(null);
-          }
-        }}
-        title={activeTask?.title || 'Submit Screenshot Proof'}
-      >
-        {activeTask && (
-          <View style={styles.modalContent}>
-            {activeTask.userSubmission?.status === 'REJECTED' && (
-              <View style={styles.rejectionNoticeCard}>
-                <Text style={styles.rejectionNoticeTitle}>⚠️ Previous Submission Rejected</Text>
-                <Text style={styles.rejectionNoticeText}>
-                  Reason: {activeTask.userSubmission.rejectionReason}. Please upload a clear screenshot showing article reading.
+      {/* Category Pills Horizontal Scroll */}
+      <View style={styles.pillsContainer}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillsScroll}>
+          {categories.map((cat) => {
+            const isSelected = selectedCategory === cat;
+            return (
+              <TouchableOpacity
+                key={cat}
+                activeOpacity={0.75}
+                onPress={() => setSelectedCategory(cat)}
+                style={[styles.pill, isSelected ? styles.pillSelected : styles.pillUnselected]}
+              >
+                <Text style={[styles.pillText, isSelected ? styles.pillTextSelected : styles.pillTextUnselected]}>
+                  {cat}
                 </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* News Feed List */}
+      <ScrollView
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomSpacing }]}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#7C3AED" />}
+        showsVerticalScrollIndicator={false}
+      >
+        {feedMeta?.isStale ? (
+          <View style={{ backgroundColor: '#FEF3C7', borderRadius: 10, padding: 10, marginBottom: 10 }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#92400E' }}>
+              Cached feed dikh rahi hai — news provider abhi unreachable hai.
+            </Text>
+          </View>
+        ) : null}
+        {filteredNews.map((news, idx) => (
+          <React.Fragment key={news.id}>
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={() =>
+                navigation.navigate('ArticleReadTask', {
+                  taskId: news.id,
+                })
+              }
+              style={styles.newsCard}
+            >
+              {news.imageUrl && !failedImages[news.id] ? (
+                <Image
+                  source={{ uri: news.imageUrl }}
+                  style={styles.thumbnail}
+                  onError={() => setFailedImages((prev) => ({ ...prev, [news.id]: true }))}
+                />
+              ) : (
+                <View style={[styles.thumbnail, { backgroundColor: '#EDE9FE', alignItems: 'center', justifyContent: 'center' }]}>
+                  <Clock size={20} color="#7C3AED" />
+                </View>
+              )}
+
+              <View style={styles.newsInfo}>
+                <Text style={styles.headline} numberOfLines={2}>
+                  {news.headline}
+                </Text>
+                <View style={styles.metaRow}>
+                  <Text style={styles.sourceText}>{news.source}</Text>
+                  <Text style={styles.dot}>•</Text>
+                  <Text style={styles.timeText}>{news.timeAgo}</Text>
+                </View>
+              </View>
+
+              <View style={styles.rewardPill}>
+                <Text style={styles.rewardPlus}>+{news.rewardCoins}</Text>
+                <View style={styles.coinTiny}>
+                  <Text style={styles.coinTinyText}>A</Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+
+            {/* Sponsored Banner in News Stream */}
+            {idx === 2 && (
+              <View style={styles.inFeedBanner}>
+                <View style={styles.sponsoredBadge}>
+                  <Text style={styles.sponsoredBadgeText}>SPONSORED • SHARMA ELECTRONICS (DEMO)</Text>
+                </View>
+                <Text style={styles.inFeedBannerTitle}>Mega Mobile Sale • 50% Off</Text>
               </View>
             )}
-
-            <Text style={styles.modalInstructions}>
-              {activeTask.instructions || '1. Read the article.\n2. Take a screenshot.\n3. Upload your proof below.'}
-            </Text>
-
-            <ProofImagePicker
-              onProofUploaded={(proof) => {
-                setProofFileId(proof?.fileId || '');
-                setProofUrl(proof?.url || '');
-              }}
-              label="Attach Article Screenshot *"
-              helperText="Upload clear JPEG or PNG capture showing completed article reading."
-              initialProofUrl={proofUrl || activeTask.userSubmission?.proofUrl}
-            />
-
-            <Button
-              title={
-                isSubmitting
-                  ? 'Submitting Proof...'
-                  : `Submit Proof for Admin Review (+${activeTask.rewardPoints} PTS)`
-              }
-              onPress={handleSubmitProof}
-              variant="primary"
-              size="lg"
-              disabled={isSubmitting || (!proofFileId && !proofUrl)}
-              isLoading={isSubmitting}
-              style={{ marginTop: 16 }}
-            />
-          </View>
-        )}
-      </Modal>
+          </React.Fragment>
+        ))}
+      </ScrollView>
     </SafeAreaView>
   );
 };
@@ -293,167 +202,208 @@ export const NewsTasksScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: '#F8F7FC',
   },
-  list: {
-    padding: THEME.spacing.lg,
-    paddingBottom: 40,
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
   },
-  bannerNotice: {
-    backgroundColor: 'rgba(6, 182, 212, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(6, 182, 212, 0.25)',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 8,
-  },
-  bannerNoticeText: {
-    fontSize: 12,
-    color: '#0E7490',
-    lineHeight: 17,
-    fontWeight: '600',
-  },
-  taskCard: {
-    padding: 16,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(229, 9, 20, 0.12)',
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  backButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
-    marginBottom: 8,
+    justifyContent: 'center',
   },
-  categoryBadge: {
-    backgroundColor: 'rgba(6, 182, 212, 0.1)',
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#211A35',
+  },
+  headerSubtitle: {
+    fontSize: 11.5,
+    color: '#716A80',
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  coinChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEFCE8',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 20,
+    paddingVertical: 4,
     paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    gap: 6,
   },
-  categoryBadgeText: {
-    fontSize: 10,
+  coinIconBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FACC15',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coinIconText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  coinAmount: {
+    fontSize: 14,
     fontWeight: '800',
-    color: '#0891B2',
+    color: '#211A35',
   },
-  rewardChip: {
+  pillsContainer: {
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  pillsScroll: {
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  pill: {
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  pillSelected: {
+    backgroundColor: '#7C3AED',
+  },
+  pillUnselected: {
+    backgroundColor: '#F1F5F9',
+  },
+  pillText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  pillTextSelected: {
+    color: '#FFFFFF',
+  },
+  pillTextUnselected: {
+    color: '#716A80',
+  },
+  scrollContent: {
+    padding: 16,
+    gap: 12,
+  },
+  newsCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#ECE8F3',
+    shadowColor: '#211A35',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+    gap: 12,
+  },
+  thumbnail: {
+    width: 72,
+    height: 72,
+    borderRadius: 12,
+    backgroundColor: '#ECE8F3',
+  },
+  newsInfo: {
+    flex: 1,
+  },
+  headline: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#211A35',
+    lineHeight: 18,
+  },
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: THEME.colors.goldGlow,
-    borderWidth: 1,
-    borderColor: THEME.colors.goldDark,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
+    marginTop: 6,
   },
-  rewardPointsText: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: THEME.colors.goldLight,
+  sourceText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#716A80',
   },
-  rewardUsdText: {
+  dot: {
+    color: '#94A3B8',
     fontSize: 10,
-    fontWeight: '700',
-    color: THEME.colors.textSecondary,
   },
-  taskTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: THEME.colors.textPrimary,
-    marginBottom: 4,
+  timeText: {
+    fontSize: 10.5,
+    color: '#94A3B8',
   },
-  taskDesc: {
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-    lineHeight: 17,
-    marginBottom: 12,
-  },
-  rejectionNoticeCard: {
-    backgroundColor: 'rgba(239, 68, 68, 0.08)',
-    borderColor: 'rgba(239, 68, 68, 0.3)',
-    borderWidth: 1,
-    padding: 10,
-    borderRadius: 8,
-    marginBottom: 12,
-  },
-  rejectionNoticeTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: THEME.colors.danger,
-    marginBottom: 2,
-  },
-  rejectionNoticeText: {
-    fontSize: 11,
-    color: THEME.colors.danger,
-    lineHeight: 15,
-  },
-  dualActionRow: {
+  rewardPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    width: '100%',
+    backgroundColor: '#FEFCE8',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    gap: 3,
   },
-  actionBtn: {
-    flex: 1,
-  },
-  footerSection: {
-    marginTop: 20,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: THEME.colors.border,
-    marginVertical: 14,
-  },
-  officialHeader: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: THEME.colors.textPrimary,
-    marginBottom: 2,
-  },
-  officialSub: {
+  rewardPlus: {
     fontSize: 11,
-    color: THEME.colors.textSecondary,
-    marginBottom: 12,
-    lineHeight: 16,
-  },
-  loaderBox: {
-    padding: 40,
-    alignItems: 'center',
-  },
-  loaderText: {
-    marginTop: 10,
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-  },
-  emptyBox: {
-    padding: 40,
-    alignItems: 'center',
-  },
-  emptyEmoji: {
-    fontSize: 38,
-    marginBottom: 8,
-  },
-  emptyTitle: {
-    fontSize: 15,
     fontWeight: '800',
-    color: THEME.colors.textPrimary,
+    color: '#D97706',
   },
-  emptyDesc: {
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 4,
+  coinTiny: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#FACC15',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  modalContent: {
-    paddingVertical: 10,
+  coinTinyText: {
+    color: '#FFFFFF',
+    fontSize: 8,
+    fontWeight: '900',
   },
-  modalInstructions: {
-    fontSize: 13,
-    color: THEME.colors.textSecondary,
-    lineHeight: 18,
-    marginBottom: 12,
+  inFeedBanner: {
+    height: 90,
+    backgroundColor: '#1E1B4B',
+    borderRadius: 16,
+    padding: 14,
+    justifyContent: 'center',
+    marginVertical: 4,
+  },
+  sponsoredBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+    marginBottom: 6,
+  },
+  sponsoredBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  inFeedBannerTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '900',
   },
 });
-

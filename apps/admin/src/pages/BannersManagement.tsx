@@ -1,335 +1,576 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../services/api';
-import { Plus, Edit2, Trash2, ExternalLink, Loader2, Image as ImageIcon } from 'lucide-react';
+import {
+  Plus,
+  Edit2,
+  Trash2,
+  Loader2,
+  Upload,
+  CheckCircle2,
+  PauseCircle,
+  Image as ImageIcon,
+  Video as VideoIcon,
+  Link2,
+} from 'lucide-react';
+
+type Placement = 'HOME_CAROUSEL' | 'HOME_SPONSORED';
+type MediaType = 'IMAGE' | 'VIDEO';
+type ClickMode = 'NONE' | 'INTERNAL_SCREEN' | 'OFFER' | 'EXTERNAL_URL';
+type BannerStatus = 'PUBLISHED' | 'PAUSED' | 'DRAFT';
 
 interface Banner {
   id: string;
   title: string;
   imageUrl: string;
+  mediaUrl?: string;
+  mediaType?: MediaType;
+  placements?: string[];
+  destinationType?: string;
+  targetOfferId?: string;
+  targetScreen?: string;
   destinationUrl?: string;
-  sponsorName: string;
-  ctaText?: string;
-  targetCategory?: string;
+  status?: BannerStatus;
   active: boolean;
   displayOrder: number;
   clicksCount: number;
   createdAt: string;
 }
 
+const INTERNAL_SCREENS = [
+  { value: 'DailyQuiz', label: 'Daily Quiz' },
+  { value: 'SpinWheel', label: 'Spin Wheel' },
+  { value: 'ScratchEarn', label: 'Scratch & Win' },
+  { value: 'FreePuzzle', label: 'Photo Puzzle' },
+  { value: 'GameZone', label: 'Game Zone' },
+  { value: 'VideoWall', label: 'Watch Video' },
+  { value: 'NewsTasks', label: 'Read News' },
+  { value: 'ReferralInvite', label: 'Refer & Earn' },
+  { value: 'Offers', label: 'Offers Tab' },
+];
+
 export const BannersManagement: React.FC = () => {
   const [banners, setBanners] = useState<Banner[]>([]);
-  const [categories, setCategories] = useState<{ id: string; name: string; slug: string }[]>([]);
+  const [offers, setOffers] = useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingBanner, setEditingBanner] = useState<Banner | null>(null);
 
-  // Form
-  const [title, setTitle] = useState('');
-  const [imageUrl, setImageUrl] = useState('');
+  const [placement, setPlacement] = useState<Placement>('HOME_CAROUSEL');
+  const [mediaUrl, setMediaUrl] = useState('');
+  const [mediaType, setMediaType] = useState<MediaType>('IMAGE');
+  const [uploading, setUploading] = useState(false);
+
+  const [clickMode, setClickMode] = useState<ClickMode>('NONE');
+  const [targetScreen, setTargetScreen] = useState('DailyQuiz');
+  const [targetOfferId, setTargetOfferId] = useState('');
   const [destinationUrl, setDestinationUrl] = useState('');
-  const [sponsorName, setSponsorName] = useState('');
-  const [ctaText, setCtaText] = useState('Explore');
-  const [targetCategory, setTargetCategory] = useState('ALL');
-  const [displayOrder, setDisplayOrder] = useState('0');
-  const [active, setActive] = useState(true);
+
+  const [isPublished, setIsPublished] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const fetchBanners = async () => {
+  const fetchData = async () => {
     try {
       setLoading(true);
+      const [bRes, oRes] = await Promise.all([
+        api.listBanners(),
+        api.listOffers().catch(() => ({ data: [] })),
+      ]);
+      if (bRes.success) setBanners(bRes.data || []);
+      const rawOffers = Array.isArray((oRes as any)?.data)
+        ? (oRes as any).data
+        : (oRes as any)?.data?.items || [];
+      const offerList = rawOffers
+        .filter((o: any) => o.status === 'PUBLISHED' || o.active)
+        .map((o: any) => ({ id: o.id, title: o.title }));
+      setOffers(offerList);
       setError(null);
-      const res = await api.listBanners();
-      setBanners(res.data || []);
     } catch (err: any) {
-      setError(err.message || 'Failed to load banners');
+      setError(err?.message || 'Failed to load banners');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchBanners();
-    api.listCategories().then((res: any) => {
-      if (res?.data && Array.isArray(res.data)) {
-        setCategories(res.data);
-      }
-    }).catch(() => {});
+    fetchData();
   }, []);
 
-  const handleOpenCreate = () => {
-    setEditingBanner(null);
-    setTitle('');
-    setImageUrl('');
+  const resetForm = () => {
+    setPlacement('HOME_CAROUSEL');
+    setMediaUrl('');
+    setMediaType('IMAGE');
+    setClickMode('NONE');
+    setTargetScreen('DailyQuiz');
+    setTargetOfferId(offers[0]?.id || '');
     setDestinationUrl('');
-    setSponsorName('AdPayOn Partner');
-    setCtaText('Explore');
-    setTargetCategory('ALL');
-    setDisplayOrder('0');
-    setActive(true);
+    setIsPublished(true);
+  };
+
+  const openCreate = () => {
+    setEditingBanner(null);
+    resetForm();
+    setError(null);
     setModalOpen(true);
   };
 
-  const handleOpenEdit = (b: Banner) => {
+  const openEdit = (b: Banner) => {
     setEditingBanner(b);
-    setTitle(b.title);
-    setImageUrl(b.imageUrl);
-    setDestinationUrl(b.destinationUrl || '');
-    setSponsorName(b.sponsorName);
-    setCtaText(b.ctaText || 'Explore');
-    setTargetCategory(b.targetCategory || 'ALL');
-    setDisplayOrder(b.displayOrder.toString());
-    setActive(b.active);
+    const p = b.placements?.includes('HOME_CAROUSEL') ? 'HOME_CAROUSEL' : 'HOME_SPONSORED';
+    setPlacement(p);
+    const url = b.mediaUrl || b.imageUrl || '';
+    setMediaUrl(url);
+    setMediaType(b.mediaType || (/\.(mp4|webm|mov)(\?|$)/i.test(url) ? 'VIDEO' : 'IMAGE'));
+
+    if (b.destinationType === 'INTERNAL_SCREEN' && b.targetScreen) {
+      setClickMode('INTERNAL_SCREEN');
+      setTargetScreen(b.targetScreen);
+    } else if (b.destinationType === 'OFFER' && b.targetOfferId) {
+      setClickMode('OFFER');
+      setTargetOfferId(b.targetOfferId);
+    } else if (b.destinationType === 'EXTERNAL_URL' && b.destinationUrl) {
+      setClickMode('EXTERNAL_URL');
+      setDestinationUrl(b.destinationUrl);
+    } else {
+      setClickMode('NONE');
+      setDestinationUrl('');
+    }
+
+    setIsPublished((b.status || (b.active ? 'PUBLISHED' : 'PAUSED')) === 'PUBLISHED');
+    setError(null);
     setModalOpen(true);
+  };
+
+  const handleUploadMedia = async (file?: File | null) => {
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const uploaded = await api.uploadCampaignMedia(file);
+      if (uploaded?.url) {
+        setMediaUrl(uploaded.url);
+        setMediaType(uploaded.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Media upload failed');
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+
+    if (!mediaUrl.trim()) {
+      setError('Please upload a photo or video first.');
+      return;
+    }
+    if (clickMode === 'EXTERNAL_URL' && !destinationUrl.trim().startsWith('https://')) {
+      setError('External URL must start with https://');
+      return;
+    }
+    if (clickMode === 'OFFER' && !targetOfferId) {
+      setError('Please select an offer or choose None.');
+      return;
+    }
+
+    const payload: Record<string, any> = {
+      placements: [placement],
+      mediaUrl: mediaUrl.trim(),
+      imageUrl: mediaUrl.trim(),
+      mediaType,
+      destinationType: clickMode,
+      targetScreen: clickMode === 'INTERNAL_SCREEN' ? targetScreen : '',
+      targetOfferId: clickMode === 'OFFER' ? targetOfferId : '',
+      destinationUrl: clickMode === 'EXTERNAL_URL' ? destinationUrl.trim() : '',
+      status: isPublished ? 'PUBLISHED' : 'PAUSED',
+      active: isPublished,
+    };
+
     try {
       setSaving(true);
-      const payload = {
-        title,
-        imageUrl,
-        destinationUrl: destinationUrl || '',
-        sponsorName,
-        ctaText: ctaText || 'Explore',
-        targetCategory: targetCategory || 'ALL',
-        displayOrder: Number(displayOrder),
-        active,
-      };
-
       if (editingBanner) {
         await api.updateBanner(editingBanner.id, payload);
       } else {
         await api.createBanner(payload);
       }
       setModalOpen(false);
-      fetchBanners();
+      await fetchData();
     } catch (err: any) {
-      alert(err.message || 'Failed to save banner');
+      setError(err?.message || 'Failed to save banner');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this sponsored banner?')) return;
+  const handleToggleStatus = async (b: Banner) => {
+    const nextPublished = !b.active;
     try {
-      await api.deleteBanner(id);
-      fetchBanners();
+      await api.updateBanner(b.id, {
+        status: nextPublished ? 'PUBLISHED' : 'PAUSED',
+        active: nextPublished,
+      });
+      await fetchData();
     } catch (err: any) {
-      alert(err.message || 'Failed to delete banner');
+      setError(err?.message || 'Failed to update status');
     }
   };
 
+  const handleDelete = async (b: Banner) => {
+    if (!window.confirm('Delete this banner?')) return;
+    try {
+      await api.deleteBanner(b.id);
+      await fetchData();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to delete banner');
+    }
+  };
+
+  const renderClickSummary = (b: Banner) => {
+    if (b.destinationType === 'INTERNAL_SCREEN' && b.targetScreen) {
+      const found = INTERNAL_SCREENS.find((s) => s.value === b.targetScreen);
+      return `App: ${found ? found.label : b.targetScreen}`;
+    }
+    if (b.destinationType === 'OFFER' && b.targetOfferId) {
+      const found = offers.find((o) => o.id === b.targetOfferId);
+      return `Offer: ${found ? found.title : b.targetOfferId}`;
+    }
+    if (b.destinationType === 'EXTERNAL_URL' && b.destinationUrl) {
+      return b.destinationUrl;
+    }
+    return 'Non-clickable';
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="p-6 max-w-6xl mx-auto">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Sponsored Banners</h1>
-          <p className="text-sm text-slate-400">Manage high-visibility promotional banners displayed across Home discovery.</p>
+          <h1 className="text-2xl font-bold text-white">Banners</h1>
+          <p className="text-sm text-slate-400 mt-1">
+            Manage Home Top promotions and Sponsored Partner banners (Photo or Video).
+          </p>
         </div>
         <button
-          onClick={handleOpenCreate}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors"
+          onClick={openCreate}
+          className="inline-flex items-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition"
         >
-          <Plus className="w-4 h-4" /> Add Banner
+          <Plus className="w-4 h-4" />
+          Add Banner
         </button>
       </div>
 
-      {loading ? (
-        <div className="flex items-center justify-center p-12">
-          <Loader2 className="w-8 h-8 text-emerald-400 animate-spin" />
-        </div>
-      ) : error ? (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 p-4 rounded-xl flex items-center justify-between">
-          <span>{error}</span>
-          <button onClick={fetchBanners} className="px-3 py-1 bg-red-600 text-white rounded text-xs">Retry</button>
-        </div>
-      ) : banners.length === 0 ? (
-        <div className="bg-obsidian-900 border border-obsidian-700/60 rounded-xl p-12 text-center text-slate-400">
-          <ImageIcon className="w-12 h-12 mx-auto mb-3 opacity-30" />
-          <p>No sponsored banners created yet.</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {banners.map((b) => (
-            <div key={b.id} className="bg-obsidian-900 border border-obsidian-700/60 rounded-xl overflow-hidden shadow-lg flex flex-col">
-              <div className="relative aspect-video bg-obsidian-950">
-                <img src={b.imageUrl} alt={b.title} className="w-full h-full object-cover" />
-                <span className={`absolute top-2 right-2 text-xs px-2 py-0.5 rounded font-bold uppercase ${b.active ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-slate-700 text-slate-300'}`}>
-                  {b.active ? 'Active' : 'Inactive'}
-                </span>
-                <span className="absolute bottom-2 left-2 text-[11px] bg-obsidian-900/80 px-2 py-0.5 rounded text-amber-300 font-semibold">
-                  {b.sponsorName}
-                </span>
-              </div>
-
-              <div className="p-4 flex-1 flex flex-col justify-between">
-                <div>
-                  <h3 className="font-bold text-white text-base truncate">{b.title}</h3>
-                  <div className="flex items-center gap-2 mt-1">
-                    <span className="text-[11px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded font-medium">
-                      🎯 {categories.find((c) => c.id === b.targetCategory || c.slug === b.targetCategory)?.name || (b.targetCategory === 'ALL' || !b.targetCategory ? 'All Offers' : b.targetCategory)}
-                    </span>
-                    <span className="text-[11px] bg-obsidian-800 text-slate-300 px-2 py-0.5 rounded">
-                      CTA: {b.ctaText || 'Explore'} ↗
-                    </span>
-                  </div>
-                  {b.destinationUrl ? (
-                    <a
-                      href={b.destinationUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-emerald-400 hover:underline mt-2 truncate max-w-full"
-                    >
-                      <ExternalLink className="w-3 h-3" /> {b.destinationUrl}
-                    </a>
-                  ) : null}
-                  <div className="mt-3 text-xs text-slate-400 flex items-center justify-between border-t border-obsidian-800 pt-2">
-                    <span>Order: #{b.displayOrder}</span>
-                    <span>Clicks: {b.clicksCount || 0}</span>
-                  </div>
-                </div>
-
-                <div className="mt-4 flex items-center justify-end gap-2 pt-2 border-t border-obsidian-800">
-                  <button
-                    onClick={() => handleOpenEdit(b)}
-                    className="p-1.5 hover:bg-obsidian-800 text-slate-300 hover:text-white rounded transition"
-                  >
-                    <Edit2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(b.id)}
-                    className="p-1.5 hover:bg-red-500/10 text-red-400 hover:text-red-300 rounded transition"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
+      {error && !modalOpen && (
+        <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {error}
         </div>
       )}
 
-      {/* Modal */}
+      {loading ? (
+        <div className="flex items-center justify-center py-20 text-slate-400">
+          <Loader2 className="w-6 h-6 animate-spin mr-2" />
+          Loading banners...
+        </div>
+      ) : banners.length === 0 ? (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-12 text-center">
+          <p className="text-slate-300 font-medium">No banners yet.</p>
+          <p className="text-slate-500 text-sm mt-1">Click &ldquo;Add Banner&rdquo; to upload a photo or video.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {banners.map((b) => {
+            const url = b.mediaUrl || b.imageUrl;
+            const isVideo = b.mediaType === 'VIDEO' || /\.(mp4|webm|mov)(\?|$)/i.test(url);
+            const isHomeTop = b.placements?.includes('HOME_CAROUSEL');
+
+            return (
+              <div
+                key={b.id}
+                className="rounded-2xl border border-slate-800 bg-slate-900/75 overflow-hidden flex flex-col"
+              >
+                <div className="relative aspect-[2/1] bg-slate-950">
+                  {isVideo ? (
+                    <video
+                      src={url}
+                      muted
+                      loop
+                      controls
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={url}
+                      alt={b.title || 'Banner'}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+
+                  <div className="absolute top-3 left-3 flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-950/80 px-2.5 py-1 text-xs font-semibold text-white">
+                      {isHomeTop ? 'Home Top' : 'Sponsored Partner'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-violet-600/90 px-2.5 py-1 text-xs font-semibold text-white">
+                      {isVideo ? <VideoIcon className="w-3 h-3" /> : <ImageIcon className="w-3 h-3" />}
+                      {isVideo ? 'Video' : 'Photo'}
+                    </span>
+                  </div>
+
+                  <div className="absolute top-3 right-3">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                        b.active
+                          ? 'bg-emerald-500/90 text-white'
+                          : 'bg-amber-500/90 text-slate-950'
+                      }`}
+                    >
+                      {b.active ? <CheckCircle2 className="w-3 h-3" /> : <PauseCircle className="w-3 h-3" />}
+                      {b.active ? 'Published' : 'Paused'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-400 truncate">
+                      <Link2 className="w-3.5 h-3.5 shrink-0 text-violet-400" />
+                      <span className="truncate">{renderClickSummary(b)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => handleToggleStatus(b)}
+                      className="rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
+                    >
+                      {b.active ? 'Pause' : 'Publish'}
+                    </button>
+                    <button
+                      onClick={() => openEdit(b)}
+                      className="rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 p-1.5 text-slate-200 transition"
+                      title="Edit"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleDelete(b)}
+                      className="rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 p-1.5 text-red-400 transition"
+                      title="Delete"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-obsidian-900 border border-obsidian-700 rounded-2xl max-w-md w-full p-6 space-y-4">
-            <h2 className="text-xl font-bold text-white">
-              {editingBanner ? 'Edit Banner' : 'Create Sponsored Banner'}
-            </h2>
-            <form onSubmit={handleSave} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Banner Title</label>
-                <input
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
-                  placeholder="e.g. Diwali Super Rewards Offer"
-                />
-              </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 overflow-y-auto">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="text-lg font-bold text-white">
+                {editingBanner ? 'Edit Banner' : 'Add Banner'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="text-slate-400 hover:text-white text-sm"
+              >
+                Close
+              </button>
+            </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Image URL</label>
-                <input
-                  type="url"
-                  required
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
-                  placeholder="https://..."
-                />
+            {error && (
+              <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
+                {error}
               </div>
+            )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Linked Category (Opens In-App)</label>
-                  <select
-                    value={targetCategory}
-                    onChange={(e) => setTargetCategory(e.target.value)}
-                    className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
+            <form onSubmit={handleSave} className="space-y-5">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  1. Placement
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPlacement('HOME_CAROUSEL')}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      placement === 'HOME_CAROUSEL'
+                        ? 'border-violet-500 bg-violet-600/20 text-white'
+                        : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:border-slate-600'
+                    }`}
                   >
-                    <option value="ALL">🎯 All Offers (Task Hub)</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.slug})
+                    <div className="text-sm font-semibold">Home Top</div>
+                    <div className="text-xs text-slate-400 mt-0.5">ADPAYON promotion</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPlacement('HOME_SPONSORED')}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      placement === 'HOME_SPONSORED'
+                        ? 'border-violet-500 bg-violet-600/20 text-white'
+                        : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="text-sm font-semibold">Sponsored Partner</div>
+                    <div className="text-xs text-slate-400 mt-0.5">Business / partner ad</div>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  2. Photo or Video ({mediaType === 'VIDEO' ? 'Video detected' : 'Photo detected'})
+                </label>
+
+                {mediaUrl ? (
+                  <div className="relative rounded-xl overflow-hidden border border-slate-700 bg-slate-950 aspect-[2/1] mb-2">
+                    {mediaType === 'VIDEO' ? (
+                      <video
+                        src={mediaUrl}
+                        muted
+                        loop
+                        controls
+                        playsInline
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <img src={mediaUrl} alt="Preview" className="w-full h-full object-cover" />
+                    )}
+                  </div>
+                ) : null}
+
+                <label className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-600 bg-slate-800/50 hover:bg-slate-800 px-4 py-3 text-sm font-medium text-slate-200 cursor-pointer transition">
+                  {uploading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Uploading...
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-4 h-4 text-violet-400" />
+                      {mediaUrl ? 'Replace Photo or Video' : 'Upload Photo or Video (JPG, PNG, WebP, MP4, WebM)'}
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                    className="hidden"
+                    disabled={uploading}
+                    onChange={(e) => handleUploadMedia(e.target.files?.[0])}
+                  />
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  3. Click Link (Optional)
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
+                  {(
+                    [
+                      ['NONE', 'None'],
+                      ['INTERNAL_SCREEN', 'App Screen'],
+                      ['OFFER', 'Existing Offer'],
+                      ['EXTERNAL_URL', 'HTTPS URL'],
+                    ] as [ClickMode, string][]
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setClickMode(mode)}
+                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
+                        clickMode === mode
+                          ? 'border-violet-500 bg-violet-600/20 text-white'
+                          : 'border-slate-700 bg-slate-800/50 text-slate-300'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {clickMode === 'INTERNAL_SCREEN' && (
+                  <select
+                    value={targetScreen}
+                    onChange={(e) => setTargetScreen(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white"
+                  >
+                    {INTERNAL_SCREENS.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
                       </option>
                     ))}
                   </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">CTA Button Text</label>
+                )}
+
+                {clickMode === 'OFFER' && (
+                  <select
+                    value={targetOfferId}
+                    onChange={(e) => setTargetOfferId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white"
+                  >
+                    {offers.length === 0 ? (
+                      <option value="">No published offers available</option>
+                    ) : (
+                      offers.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.title}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                )}
+
+                {clickMode === 'EXTERNAL_URL' && (
                   <input
-                    type="text"
-                    required
-                    value={ctaText}
-                    onChange={(e) => setCtaText(e.target.value)}
-                    className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
-                    placeholder="e.g. Explore, Apply Now"
+                    type="url"
+                    value={destinationUrl}
+                    onChange={(e) => setDestinationUrl(e.target.value)}
+                    placeholder="https://example.com"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white placeholder-slate-500"
                   />
-                </div>
+                )}
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Fallback External URL (Optional)</label>
-                <input
-                  type="text"
-                  value={destinationUrl}
-                  onChange={(e) => setDestinationUrl(e.target.value)}
-                  className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
-                  placeholder="https://partner.com (optional)"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
+              <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-800/40 px-4 py-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Sponsor Name</label>
-                  <input
-                    type="text"
-                    value={sponsorName}
-                    onChange={(e) => setSponsorName(e.target.value)}
-                    className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
-                  />
+                  <div className="text-sm font-semibold text-white">Status</div>
+                  <div className="text-xs text-slate-400">
+                    {isPublished ? 'Published (visible on Home)' : 'Paused (hidden from users)'}
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Display Order</label>
-                  <input
-                    type="number"
-                    value={displayOrder}
-                    onChange={(e) => setDisplayOrder(e.target.value)}
-                    className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
-                  />
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsPublished((v) => !v)}
+                  className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
+                    isPublished ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-slate-950'
+                  }`}
+                >
+                  {isPublished ? 'Published' : 'Paused'}
+                </button>
               </div>
 
-              <div className="flex items-center gap-2 pt-2">
-                <input
-                  type="checkbox"
-                  id="activeCheck"
-                  checked={active}
-                  onChange={(e) => setActive(e.target.checked)}
-                  className="rounded border-obsidian-700 text-emerald-600 focus:ring-emerald-500"
-                />
-                <label htmlFor="activeCheck" className="text-sm text-slate-300 font-medium">Active (Visible to users)</label>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-obsidian-800">
+              <div className="flex justify-end gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-sm text-slate-400 hover:text-white"
+                  className="rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold rounded-lg flex items-center gap-2"
+                  disabled={saving || uploading}
+                  className="inline-flex items-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-5 py-2.5 text-sm font-semibold text-white transition"
                 >
-                  {saving && <Loader2 className="w-4 h-4 animate-spin" />} Save Banner
+                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                  Save Banner
                 </button>
               </div>
             </form>
@@ -339,4 +580,3 @@ export const BannersManagement: React.FC = () => {
     </div>
   );
 };
-

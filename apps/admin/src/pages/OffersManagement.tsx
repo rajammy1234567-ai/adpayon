@@ -53,6 +53,59 @@ export const OffersManagement: React.FC = () => {
   const [deletingOffer, setDeletingOffer] = useState<Offer | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // Offer18 Import Modal
+  const [offer18ModalOpen, setOffer18ModalOpen] = useState(false);
+  const [offer18List, setOffer18List] = useState<any[]>([]);
+  const [offer18Loading, setOffer18Loading] = useState(false);
+  const [offer18Error, setOffer18Error] = useState<string | null>(null);
+  const [selectedO18, setSelectedO18] = useState<any | null>(null);
+  const [o18RewardCoins, setO18RewardCoins] = useState<number>(1000);
+  const [o18CategoryId, setO18CategoryId] = useState<string>('');
+  const [o18Status, setO18Status] = useState<'DRAFT' | 'PUBLISHED'>('DRAFT');
+  const [o18Importing, setO18Importing] = useState(false);
+
+  const openOffer18Modal = async () => {
+    setOffer18ModalOpen(true);
+    setOffer18Loading(true);
+    setOffer18Error(null);
+    if (!o18CategoryId && categories.length > 0) setO18CategoryId(categories[0].id);
+    try {
+      const res = await api.fetchOffer18Offers();
+      setOffer18List(res.data || []);
+    } catch (err: any) {
+      setOffer18Error(err.message || 'Unable to load Offer18 offers');
+    } finally {
+      setOffer18Loading(false);
+    }
+  };
+
+  const handleImportOffer18 = async () => {
+    if (!selectedO18 || !o18CategoryId) return;
+    setO18Importing(true);
+    try {
+      await api.importOffer18Offer({
+        offer18OfferId: selectedO18.offerId,
+        title: selectedO18.name,
+        description: selectedO18.description || selectedO18.name,
+        categoryId: o18CategoryId,
+        rewardPoints: o18RewardCoins,
+        status: o18Status,
+        trackingUrlTemplate: selectedO18.trackingUrl,
+        clickParamName: 'aff_click_id',
+        advertiserPayout: selectedO18.payout,
+        advertiserCurrency: selectedO18.currency || 'INR',
+        logoUrl: selectedO18.logoUrl || undefined,
+      });
+      setSelectedO18(null);
+      setOffer18ModalOpen(false);
+      await loadData();
+    } catch (err: any) {
+      setOffer18Error(err.message || 'Import failed');
+    } finally {
+      setO18Importing(false);
+    }
+  };
+
   const loadData = async (targetPage: number = pagination.page) => {
     try {
       setIsLoading(true);
@@ -161,6 +214,13 @@ export const OffersManagement: React.FC = () => {
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
             Refresh
+          </button>
+          <button
+            onClick={openOffer18Modal}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition"
+          >
+            <ExternalLink className="w-4 h-4" />
+            Import Offer18
           </button>
           <button
             onClick={() => navigate('/offers/new')}
@@ -519,6 +579,92 @@ export const OffersManagement: React.FC = () => {
         confirmLabel={isDeleting ? 'Deleting...' : 'Delete Offer'}
         variant="danger"
       />
+
+      {/* Offer18 Import Modal */}
+      <Modal
+        isOpen={offer18ModalOpen}
+        onClose={() => { setOffer18ModalOpen(false); setSelectedO18(null); }}
+        title="Import Authorized Offer18 Offers"
+      >
+        <div className="space-y-4">
+          {offer18Error && (
+            <div className="p-3 rounded-lg bg-rose-950/50 border border-rose-500/40 text-xs text-rose-300">
+              {offer18Error}
+            </div>
+          )}
+          {offer18Loading ? (
+            <div className="flex items-center justify-center py-8 text-indigo-400">
+              <Loader2 className="w-6 h-6 animate-spin" />
+            </div>
+          ) : selectedO18 ? (
+            <div className="space-y-3">
+              <div className="p-3 rounded-lg bg-obsidian-950 border border-obsidian-800">
+                <div className="font-bold text-white text-sm">{selectedO18.name}</div>
+                <div className="text-xs text-slate-400 mt-1">Offer18 ID: {selectedO18.offerId} • Advertiser Payout: {selectedO18.payout} {selectedO18.currency}</div>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Category *</label>
+                <select
+                  value={o18CategoryId}
+                  onChange={(e) => setO18CategoryId(e.target.value)}
+                  className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-xs text-white"
+                >
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">User Reward (Points — Admin Configured)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={o18RewardCoins}
+                    onChange={(e) => setO18RewardCoins(parseInt(e.target.value, 10) || 0)}
+                    className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Initial Publish Status</label>
+                  <select
+                    value={o18Status}
+                    onChange={(e) => setO18Status(e.target.value as 'DRAFT' | 'PUBLISHED')}
+                    className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-xs text-white"
+                  >
+                    <option value="DRAFT">DRAFT</option>
+                    <option value="PUBLISHED">PUBLISHED</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setSelectedO18(null)} className="px-3 py-1.5 rounded-lg bg-obsidian-800 text-xs text-slate-300">Back</button>
+                <button type="button" disabled={o18Importing} onClick={handleImportOffer18} className="px-4 py-1.5 rounded-lg bg-indigo-600 text-xs font-bold text-white">
+                  {o18Importing ? 'Importing...' : 'Import Offer'}
+                </button>
+              </div>
+            </div>
+          ) : offer18List.length === 0 ? (
+            <p className="text-xs text-slate-400 py-4 text-center">No Offer18 offers returned.</p>
+          ) : (
+            <div className="max-h-80 overflow-y-auto space-y-2">
+              {offer18List.map((o) => (
+                <div key={o.offerId} className="flex items-center justify-between p-3 rounded-lg bg-obsidian-950 border border-obsidian-800">
+                  <div>
+                    <div className="text-sm font-semibold text-white">{o.name}</div>
+                    <div className="text-xs text-slate-400">ID: {o.offerId} • Payout: {o.payout} {o.currency}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedO18(o)}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white"
+                  >
+                    Select
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 };

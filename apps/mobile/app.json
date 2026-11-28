@@ -11,7 +11,7 @@
     },
     "android": {
       "package": "com.adpayon.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE"
@@ -31,7 +31,8 @@
           "com.sfarmart.userapp"
         ]
       ],
-      "./plugins/withPackageInstallChecker"
+      "./plugins/withPackageInstallChecker",
+      "expo-status-bar"
     ],
     "extra": {
       "eas": {

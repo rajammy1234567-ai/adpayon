@@ -1,5 +1,5 @@
 import React from 'react';
-import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { THEME } from '../constants/theme';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
@@ -14,8 +14,21 @@ import { VideoWallScreen } from '../screens/earn/VideoWallScreen';
 import { NewsTasksScreen } from '../screens/earn/NewsTasksScreen';
 import { RankRewardsScreen } from '../screens/gamification/RankRewardsScreen';
 import { ScratchEarnScreen } from '../screens/gamification/ScratchEarnScreen';
+import { DailyQuizScreen } from '../screens/gamification/DailyQuizScreen';
+import { SpinWheelScreen } from '../screens/gamification/SpinWheelScreen';
+import { FreePuzzleScreen } from '../screens/gamification/FreePuzzleScreen';
+import { GameZoneScreen } from '../screens/gamification/GameZoneScreen';
 import { ChallengeListScreen } from '../screens/onboarding/ChallengeListScreen';
 import { KycUploadScreen } from '../screens/profile/KycUploadScreen';
+import { ProfileSettingsScreen } from '../screens/profile/ProfileSettingsScreen';
+import { EditProfileScreen } from '../screens/profile/EditProfileScreen';
+import { WithdrawScreen } from '../screens/profile/WithdrawScreen';
+import { ChangePasswordScreen } from '../screens/profile/ChangePasswordScreen';
+import { HelpSupportScreen } from '../screens/profile/HelpSupportScreen';
+import { AboutUsScreen } from '../screens/profile/AboutUsScreen';
+import { ContactUsScreen } from '../screens/profile/ContactUsScreen';
+import { TermsConditionsScreen } from '../screens/profile/TermsConditionsScreen';
+import { PrivacyPolicyScreen } from '../screens/profile/PrivacyPolicyScreen';
 import { QuizLeaderboardScreen } from '../screens/quiz/QuizLeaderboardScreen';
 import { ReferralInviteScreen } from '../screens/referral/ReferralInviteScreen';
 import { MobileRechargeScreen } from '../screens/utility/MobileRechargeScreen';
@@ -25,11 +38,17 @@ import { YouTubeLearningTaskScreen } from '../screens/earn/YouTubeLearningTaskSc
 import { ArticleReadTaskScreen } from '../screens/earn/ArticleReadTaskScreen';
 import { AppInstallTaskScreen } from '../screens/earn/AppInstallTaskScreen';
 import { OfferDetailsScreen } from '../screens/offers/OfferDetailsScreen';
+import { CampaignDetailScreen } from '../screens/offers/CampaignDetailScreen';
 import { AppTabs } from './AppTabs';
 import { RootStackParamList } from './types';
 import { useAuthStore } from '../store/authStore';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+export const navigationRef = createNavigationContainerRef<RootStackParamList>();
+
+if (typeof window !== 'undefined') {
+  (window as any).__navigationRef = navigationRef;
+}
 
 const AppNavTheme = {
   ...DefaultTheme,
@@ -48,7 +67,7 @@ export const RootNavigator: React.FC = () => {
   const { isAuthenticated, isInitialized, user } = useAuthStore();
 
   return (
-    <NavigationContainer theme={AppNavTheme}>
+    <NavigationContainer ref={navigationRef} theme={AppNavTheme}>
       <Stack.Navigator
         screenOptions={{
           headerShown: false,
@@ -76,12 +95,28 @@ export const RootNavigator: React.FC = () => {
             ) : null}
             <Stack.Screen name="MainTabs" component={AppTabs} />
             <Stack.Screen name="OfferDetails" component={OfferDetailsScreen} />
+            <Stack.Screen name="CampaignDetail" component={CampaignDetailScreen} />
             {user?.dashboardUnlocked ? (
               <Stack.Screen name="OnboardingChallenges" component={ChallengeListScreen} />
             ) : null}
+            <Stack.Screen name="MyAccount" component={ProfileSettingsScreen} />
+            <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+            <Stack.Screen name="Withdraw" component={WithdrawScreen} />
+            <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
+            <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
+            <Stack.Screen name="AboutUs" component={AboutUsScreen} />
+            <Stack.Screen name="ContactUs" component={ContactUsScreen} />
+            <Stack.Screen name="TermsConditions" component={TermsConditionsScreen} />
+            <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
             <Stack.Screen name="ReferralInvite" component={ReferralInviteScreen} />
             <Stack.Screen name="QuizLeaderboard" component={QuizLeaderboardScreen} />
+            <Stack.Screen name="DailyQuiz" component={DailyQuizScreen} />
+            <Stack.Screen name="SpinWheel" component={SpinWheelScreen} />
             <Stack.Screen name="ScratchEarn" component={ScratchEarnScreen} />
+            <Stack.Screen name="ScratchWin" component={ScratchEarnScreen} />
+            <Stack.Screen name="FreePuzzle" component={FreePuzzleScreen} />
+            <Stack.Screen name="GameZone" component={GameZoneScreen} />
+            <Stack.Screen name="BubbleShooter" component={GameZoneScreen} />
             <Stack.Screen name="RankRewards" component={RankRewardsScreen} />
             <Stack.Screen name="DailyStreak" component={DailyStreakScreen} />
             <Stack.Screen name="PlayAndEarn" component={PlayAndEarnScreen} />

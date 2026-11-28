@@ -7,6 +7,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { THEME } from '../../constants/theme';
+import { GlassHeader } from './Glass';
 
 interface HeaderProps {
   title: string;
@@ -24,7 +25,7 @@ export const Header: React.FC<HeaderProps> = ({
   style,
 }) => {
   return (
-    <View style={[styles.container, style]}>
+    <GlassHeader style={style}>
       <View style={styles.left}>
         {onBack ? (
           <TouchableOpacity
@@ -47,7 +48,7 @@ export const Header: React.FC<HeaderProps> = ({
         </View>
       </View>
       {rightAction ? <View style={styles.right}>{rightAction}</View> : null}
-    </View>
+    </GlassHeader>
   );
 };
 
@@ -72,14 +73,17 @@ const styles = StyleSheet.create({
   },
   backButton: {
     marginRight: 12,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: THEME.colors.surfaceSubtle,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
+    borderTopColor: '#FFFFFF',
     borderColor: THEME.colors.border,
+    borderBottomWidth: 2.5,
+    borderBottomColor: '#D4CCE6',
   },
   backArrow: {
     fontSize: 20,

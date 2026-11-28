@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -101,7 +101,7 @@ export const ChallengeListScreen: React.FC<Props> = ({ navigation }) => {
         });
         setIsTaskModalVisible(true);
       } else {
-        Alert.alert('Cannot Start Task', err.message || 'Unable to start task at this time.');
+        appAlert('Cannot Start Task', err.message || 'Unable to start task at this time.');
       }
     }
   };
@@ -116,14 +116,14 @@ export const ChallengeListScreen: React.FC<Props> = ({ navigation }) => {
         setCompletedTaskIds((prev) => new Set(prev).add(selectedTask.id));
         setIsTaskModalVisible(false);
         setSelectedTask(null);
-        Alert.alert(
+        appAlert(
           'Task Verified!',
           `+${selectedTask.rewardPoints} Promotional Points credited. Verification confirmed by server.`
         );
         fetchTasks();
       }
     } catch (err: any) {
-      Alert.alert(
+      appAlert(
         'Verification Incomplete',
         err.message || 'Server could not verify action requirements. Please satisfy the full dwell time.'
       );

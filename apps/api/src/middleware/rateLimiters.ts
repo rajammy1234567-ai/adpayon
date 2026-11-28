@@ -38,3 +38,22 @@ export const otpRateLimiter = rateLimit({
     },
   },
 });
+
+/**
+ * Per-user rate limiter for video session endpoints (start/status/cancel/claim).
+ * Normal flow uses ~3 requests per video; 60/min per user prevents abuse without blocking normal usage.
+ */
+export const videoSessionRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: isTest ? 100000 : 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req: any) => req.user?._id?.toString() || 'anon',
+  message: {
+    success: false,
+    error: {
+      code: 'TOO_MANY_REQUESTS',
+      message: 'Too many video session requests. Please wait a moment.',
+    },
+  },
+});

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   AppStateStatus,
   Linking,
@@ -96,7 +96,7 @@ export const AppInstallTaskScreen: React.FC = () => {
   const isActionInFlightRef = useRef(false);
   const isCheckingInstallRef = useRef(false);
   const isVerifyingRef = useRef(false);
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const appStateRef = useRef<AppStateStatus>((AppState.currentState || 'active') as AppStateStatus);
 
   // Polling control
   const pollingCyclesRef = useRef(0);
@@ -119,11 +119,11 @@ export const AppInstallTaskScreen: React.FC = () => {
 
   const handleFeedbackSubmit = async () => {
     if (!feedbackText.trim() || feedbackText.trim().length < 3) {
-      Alert.alert('Feedback Required', 'Please enter at least a few words describing your testing experience.');
+      appAlert('Feedback Required', 'Please enter at least a few words describing your testing experience.');
       return;
     }
     if (task?.appInstallConfig?.completionCode && !completionCodeInput.trim()) {
-      Alert.alert('Completion Code Required', 'Please enter the partner completion code provided by the app.');
+      appAlert('Completion Code Required', 'Please enter the partner completion code provided by the app.');
       return;
     }
     setIsSubmittingFeedback(true);
@@ -137,7 +137,7 @@ export const AppInstallTaskScreen: React.FC = () => {
         if (res.data.status === 'PENDING_REVIEW') {
           setDisplayStatus('PENDING_PARTNER_VERIFICATION');
           stopPolling();
-          Alert.alert(
+          appAlert(
             '⏳ Submitted for Review',
             'Your testing feedback has been received and queued for administrative review. Points will be released once approved.',
             [{ text: 'Understood', onPress: () => navigation.goBack() }]
@@ -146,7 +146,7 @@ export const AppInstallTaskScreen: React.FC = () => {
           setDisplayStatus('VERIFIED');
           setVerifiedPoints(res.data.rewardPoints || task?.rewardPoints || 0);
           stopPolling();
-          Alert.alert(
+          appAlert(
             '🎉 Feedback Verified!',
             `+${res.data.rewardPoints || task?.rewardPoints || 0} Promotional Points credited to your balance.`,
             [{ text: 'Great!', onPress: () => navigation.goBack() }]
@@ -154,7 +154,7 @@ export const AppInstallTaskScreen: React.FC = () => {
         }
       }
     } catch (err: any) {
-      Alert.alert('Submission Failed', err.message || 'Unable to submit feedback at this time.');
+      appAlert('Submission Failed', err.message || 'Unable to submit feedback at this time.');
     } finally {
       setIsSubmittingFeedback(false);
     }
@@ -225,7 +225,7 @@ export const AppInstallTaskScreen: React.FC = () => {
       } catch (err: any) {
         console.error('[DEBUG-APPTASK] checkStatus catch error:', err?.message, err?.code, err?.status);
         if (!silent && isComponentMountedRef.current) {
-          Alert.alert('Status Sync Notice', err.message || 'Unable to check verification status');
+          appAlert('Status Sync Notice', err.message || 'Unable to check verification status');
         }
       } finally {
         if (!silent && isComponentMountedRef.current) {
@@ -444,7 +444,7 @@ export const AppInstallTaskScreen: React.FC = () => {
               setVerifySuccessMessage(compRes.data.message || `+${points} promotional points credited!`);
               stopPolling();
               getTaskSummaryApi().catch(() => {});
-              Alert.alert(
+              appAlert(
                 '🎉 App Installed & Verified!',
                 `+${points} Promotional Points have been credited to your balance.`,
                 [{ text: 'Awesome!', onPress: () => {} }]
@@ -457,7 +457,7 @@ export const AppInstallTaskScreen: React.FC = () => {
             } else if (compErr?.code === 'TASK_ALREADY_COMPLETED') {
               setDisplayStatus('VERIFIED');
             } else {
-              Alert.alert('Verification Notice', compErr?.message || 'Could not verify installation with server');
+              appAlert('Verification Notice', compErr?.message || 'Could not verify installation with server');
             }
           } finally {
             if (isComponentMountedRef.current) {
@@ -552,7 +552,7 @@ export const AppInstallTaskScreen: React.FC = () => {
     try {
       const success = await openInstalledPackage(pkg);
       if (!success) {
-        Alert.alert('Notice', 'Unable to launch this application automatically. You can launch it from your home screen.');
+        appAlert('Notice', 'Unable to launch this application automatically. You can launch it from your home screen.');
       }
     } finally {
       setIsOpeningApp(false);
@@ -570,13 +570,13 @@ export const AppInstallTaskScreen: React.FC = () => {
 
     const packageName = task?.appInstallConfig?.packageName;
     if (!packageName || !isValidAndroidPackageName(packageName)) {
-      Alert.alert('Configuration Notice', 'The Android package identifier for this task is invalid.');
+      appAlert('Configuration Notice', 'The Android package identifier for this task is invalid.');
       return;
     }
 
     // If pre-installed, reject launching store for new-install rewards
     if (wasPreinstalled || initialInstallStatusRef.current === 'INSTALLED') {
-      Alert.alert(
+      appAlert(
         'Already Installed',
         'Already installed — new-install reward unavailable. Promotional rewards are exclusively for fresh app discoveries.',
         [
@@ -604,7 +604,7 @@ export const AppInstallTaskScreen: React.FC = () => {
 
       if (baselineStatus === 'INSTALLED') {
         setWasPreinstalled(true);
-        Alert.alert(
+        appAlert(
           'Already Installed',
           'Already installed — new-install reward unavailable. Promotional rewards are exclusively for fresh discoveries.',
           [
@@ -616,7 +616,7 @@ export const AppInstallTaskScreen: React.FC = () => {
       }
 
       if (baselineStatus === 'UNAVAILABLE') {
-        Alert.alert(
+        appAlert(
           'Verification Unavailable',
           installCheckMessage || 'Scoped package verification is unavailable for this package/device. Please retry.',
           [{ text: 'Retry', onPress: () => runInstallationCheck() }, { text: 'Cancel', style: 'cancel' }]
@@ -625,7 +625,7 @@ export const AppInstallTaskScreen: React.FC = () => {
       }
 
       if (baselineStatus !== 'NOT_INSTALLED') {
-        Alert.alert('Verification Notice', 'Unable to confirm initial installation state. Please retry.');
+        appAlert('Verification Notice', 'Unable to confirm initial installation state. Please retry.');
         return;
       }
 
@@ -643,7 +643,7 @@ export const AppInstallTaskScreen: React.FC = () => {
       } catch (visitErr: any) {
         console.warn('[APPTASK] Failed to persist initial baseline to backend:', visitErr.message);
         if (visitErr.code === 'DAILY_CAP_REACHED' || visitErr.code === 'TASK_EXPIRED') {
-          Alert.alert('Task Notice', visitErr.message || 'Task is no longer available');
+          appAlert('Task Notice', visitErr.message || 'Task is no longer available');
           return;
         }
       }
@@ -680,11 +680,11 @@ export const AppInstallTaskScreen: React.FC = () => {
             await Linking.openURL(targetWebUrl);
             opened = true;
           } else {
-            Alert.alert('Store Unavailable', 'Unable to open Google Play Store on this device.');
+            appAlert('Store Unavailable', 'Unable to open Google Play Store on this device.');
             return;
           }
         } catch (err: any) {
-          Alert.alert('Store Launch Error', err.message || 'Failed to open Google Play Store');
+          appAlert('Store Launch Error', err.message || 'Failed to open Google Play Store');
           return;
         }
       }
@@ -1660,7 +1660,7 @@ const styles = StyleSheet.create({
     fontSize: 22,
   },
   starActive: {
-    color: '#F59E0B',
+    color: '#FACC15',
   },
   starInactive: {
     color: '#4B5563',

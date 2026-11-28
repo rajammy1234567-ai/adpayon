@@ -39,7 +39,7 @@ export const Badge: React.FC<BadgeProps> = ({ label, variant = 'neutral', style 
       case 'gold':
         return {
           bg: THEME.colors.goldSubtle,
-          text: THEME.colors.gold,
+          text: '#92400E',
           border: '#FDE68A',
         };
       case 'cyan':

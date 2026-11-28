@@ -4,14 +4,23 @@ import { z } from 'zod';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { Offer, WalletLedgerEntry, User, AdminAuditLog } from '../models';
 import { OfferSubmission } from '../models/OfferSubmission';
-import { pointsToPaise, DEFAULT_COMMISSION_CONFIG } from '@adpayon/shared';
-import { getProofFromGridFS } from '../services/storage/proofStorage';
+import { pointsToPaise, coinsToPaise, DEFAULT_COMMISSION_CONFIG } from '@adpayon/shared';
+import { getProofFromGridFS, deleteProofFromGridFS } from '../services/storage/proofStorage';
 import { logger } from '../config/logger';
 
 export const submissionSchema = z.object({
-  notes: z.string().trim().min(5).max(2000),
+  notes: z.string().trim().max(2000).optional().default(''),
   proofFileId: z.string().optional(),
   proofUrl: z.string().trim().max(500).optional(),
+  proofFiles: z
+    .array(
+      z.object({
+        fileId: z.string().trim().min(1),
+        url: z.string().trim().max(500).optional(),
+      })
+    )
+    .max(3)
+    .optional(),
   completionCode: z.string().trim().max(200).optional(),
 });
 
@@ -20,7 +29,7 @@ export async function submitOffer(req: AuthenticatedRequest, res: Response): Pro
   if (!Types.ObjectId.isValid(req.params.id) || !parsed.success) {
     res.status(400).json({
       success: false,
-      error: { code: 'VALIDATION_ERROR', message: 'Enter valid completion details (at least 5 characters).' },
+      error: { code: 'VALIDATION_ERROR', message: 'Enter valid completion details.' },
     });
     return;
   }
@@ -36,40 +45,58 @@ export async function submitOffer(req: AuthenticatedRequest, res: Response): Pro
       return;
     }
 
-    // Server-side proof validation: Must exist in durable GridFS and belong to user
-    let proofFileId = parsed.data.proofFileId;
-    let proofUrl = parsed.data.proofUrl;
-
-    if (proofFileId) {
-      const proof = await getProofFromGridFS(proofFileId);
-      if (!proof || proof.metadata?.userId !== req.user!._id.toString()) {
-        res.status(400).json({
-          success: false,
-          error: { code: 'INVALID_PROOF', message: 'Uploaded screenshot proof not found or unauthorized.' },
-        });
-        return;
-      }
-      proofUrl = `/api/uploads/proof/${proofFileId}`;
-    } else if (proofUrl && proofUrl.startsWith('/api/uploads/proof/')) {
-      const extractedId = proofUrl.replace('/api/uploads/proof/', '').trim();
-      const proof = await getProofFromGridFS(extractedId);
-      if (!proof || proof.metadata?.userId !== req.user!._id.toString()) {
-        res.status(400).json({
-          success: false,
-          error: { code: 'INVALID_PROOF', message: 'Uploaded screenshot proof not found or unauthorized.' },
-        });
-        return;
-      }
-      proofFileId = extractedId;
-    }
-
-    if (!proofFileId && !proofUrl) {
-      res.status(400).json({
+    if (offer.verificationMode === 'OFFER18_TRACKED') {
+      res.status(409).json({
         success: false,
-        error: { code: 'PROOF_REQUIRED', message: 'Screenshot evidence is mandatory. Please attach valid proof before submitting.' },
+        error: {
+          code: 'OFFER18_MODE_ONLY',
+          message: 'This offer is verified automatically via Offer18 tracking. Manual screenshot submission is not allowed.',
+        },
       });
       return;
     }
+
+    // Collect 1-3 proof file IDs (supports proofFiles[] and legacy proofFileId/proofUrl)
+    const rawFileIds: string[] = [];
+    if (Array.isArray(parsed.data.proofFiles)) {
+      for (const f of parsed.data.proofFiles) {
+        if (f.fileId && !rawFileIds.includes(f.fileId)) rawFileIds.push(f.fileId);
+      }
+    }
+    if (parsed.data.proofFileId && !rawFileIds.includes(parsed.data.proofFileId)) {
+      rawFileIds.push(parsed.data.proofFileId);
+    } else if (
+      rawFileIds.length === 0 &&
+      parsed.data.proofUrl &&
+      parsed.data.proofUrl.startsWith('/api/uploads/proof/')
+    ) {
+      const extractedId = parsed.data.proofUrl.replace('/api/uploads/proof/', '').trim();
+      if (extractedId) rawFileIds.push(extractedId);
+    }
+
+    if (rawFileIds.length === 0 || rawFileIds.length > 3) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'PROOF_REQUIRED', message: 'Please attach 1 to 3 valid screenshot proofs.' },
+      });
+      return;
+    }
+
+    const validatedProofFiles: Array<{ fileId: string; url: string }> = [];
+    for (const fid of rawFileIds) {
+      const proof = await getProofFromGridFS(fid);
+      if (!proof || proof.metadata?.userId !== req.user!._id.toString()) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_PROOF', message: 'Uploaded screenshot proof not found or unauthorized.' },
+        });
+        return;
+      }
+      validatedProofFiles.push({ fileId: fid, url: `/api/uploads/proof/${fid}` });
+    }
+
+    const proofFileId = validatedProofFiles[0].fileId;
+    const proofUrl = validatedProofFiles[0].url;
 
     if (offer.completionConditions.completionCodeRequired && !parsed.data.completionCode) {
       res.status(400).json({
@@ -91,11 +118,21 @@ export async function submitOffer(req: AuthenticatedRequest, res: Response): Pro
     }
 
     const submissionData = {
-      notes: parsed.data.notes,
+      notes: parsed.data.notes || '',
       proofFileId,
       proofUrl,
+      proofFiles: validatedProofFiles,
+      proofCleanupStatus: 'NONE' as const,
       completionCode: parsed.data.completionCode,
     };
+
+    const prevRejected = await OfferSubmission.findOne({
+      offerId: offer._id,
+      userId: req.user!._id,
+      status: 'REJECTED',
+    })
+      .select('proofFileId proofFiles')
+      .lean();
 
     // Rejected submissions can be corrected and resubmitted; pending/approved cannot be overwritten.
     let submission = await OfferSubmission.findOneAndUpdate(
@@ -107,10 +144,26 @@ export async function submitOffer(req: AuthenticatedRequest, res: Response): Pro
           reviewNotes: '',
           rewardPoints: offer.rewardPoints,
         },
-        $unset: { reviewedAt: 1, reviewedBy: 1 },
+        $unset: { reviewedAt: 1, reviewedBy: 1, proofDeletedAt: 1, proofCleanupError: 1 },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
+
+    if (submission && prevRejected) {
+      const newSet = new Set(validatedProofFiles.map((f) => f.fileId));
+      const oldIds = new Set<string>();
+      if (prevRejected.proofFileId) oldIds.add(prevRejected.proofFileId);
+      if (Array.isArray((prevRejected as any).proofFiles)) {
+        for (const f of (prevRejected as any).proofFiles) {
+          if (f?.fileId) oldIds.add(f.fileId);
+        }
+      }
+      for (const oldId of oldIds) {
+        if (!newSet.has(oldId)) {
+          await deleteProofFromGridFS(oldId).catch(() => {});
+        }
+      }
+    }
 
     if (!submission) {
       submission = await OfferSubmission.create({
@@ -172,6 +225,9 @@ export async function listOfferSubmissions(req: AuthenticatedRequest, res: Respo
       notes: s.notes,
       proofFileId: s.proofFileId,
       proofUrl: s.proofUrl,
+      proofFiles: (s as any).proofFiles || [],
+      proofCleanupStatus: (s as any).proofCleanupStatus || 'NONE',
+      proofDeletedAt: (s as any).proofDeletedAt,
       completionCode: s.completionCode,
       reviewNotes: s.reviewNotes,
       createdAt: (s as any).createdAt,
@@ -206,10 +262,24 @@ export async function reviewOfferSubmission(req: AuthenticatedRequest, res: Resp
   }
 
   const session = await mongoose.startSession();
+  let fileIdsToCleanup: string[] = [];
+  let reviewedSubId: string | null = null;
   try {
     await session.withTransaction(async () => {
       const sub = await OfferSubmission.findOne({ _id: req.params.id, status: 'PENDING' }).session(session);
       if (!sub) throw new Error('ALREADY_REVIEWED');
+      reviewedSubId = sub._id.toString();
+
+      if (parsed.data.status === 'APPROVED') {
+        const collected = new Set<string>();
+        if (sub.proofFileId) collected.add(sub.proofFileId);
+        if (Array.isArray((sub as any).proofFiles)) {
+          for (const f of (sub as any).proofFiles) {
+            if (f?.fileId) collected.add(f.fileId);
+          }
+        }
+        fileIdsToCleanup = Array.from(collected);
+      }
 
       const user = await User.findOneAndUpdate(
         { _id: sub.userId, status: 'ACTIVE' },
@@ -235,12 +305,11 @@ export async function reviewOfferSubmission(req: AuthenticatedRequest, res: Resp
               referenceEntity: 'Offer',
               referenceId: offer._id,
               idempotencyKey,
-              notes: `Verified offer reward: ${offer.title}`,
+              notes: `Verified offer reward: ${offer.title} (+${sub.rewardPoints} Points)`,
               metadata: {
                 rewardPolicy: 'REDEEMABLE_V1',
-                currency: 'USD',
+                unit: 'POINTS',
                 points: sub.rewardPoints,
-                usd: sub.rewardPoints * 0.001,
                 submissionId: sub._id.toString(),
                 reviewedBy: req.user!._id.toString(),
               },
@@ -268,15 +337,14 @@ export async function reviewOfferSubmission(req: AuthenticatedRequest, res: Resp
                 referenceEntity: 'Offer',
                 referenceId: offer._id,
                 idempotencyKey: `ref-comm-Offer-${offer._id}-src-${user._id}-anc-${ancestors[level - 1]}-lvl-${level}`,
-                notes: `Level ${level} verified offer commission`,
+                notes: `Level ${level} verified offer commission (+${commissionPoints} Points)`,
                 metadata: {
                   sourceUserId: user._id.toString(),
                   level,
                   percentage: slab.percentage,
                   rewardPolicy: 'REDEEMABLE_V1',
-                  currency: 'USD',
+                  unit: 'POINTS',
                   points: commissionPoints,
-                  usd: commissionPoints * 0.001,
                 },
               },
             ],
@@ -291,6 +359,9 @@ export async function reviewOfferSubmission(req: AuthenticatedRequest, res: Resp
       sub.reviewNotes = parsed.data.reviewNotes;
       sub.reviewedBy = req.user!._id;
       sub.reviewedAt = new Date();
+      if (parsed.data.status === 'APPROVED' && fileIdsToCleanup.length > 0) {
+        (sub as any).proofCleanupStatus = 'PENDING';
+      }
       await sub.save({ session });
 
       await AdminAuditLog.create(
@@ -307,6 +378,11 @@ export async function reviewOfferSubmission(req: AuthenticatedRequest, res: Resp
         { session }
       );
     });
+
+    // ONLY AFTER approval + ledger credit commit: delete proof images from GridFS
+    if (parsed.data.status === 'APPROVED' && reviewedSubId && fileIdsToCleanup.length > 0) {
+      await executeProofCleanup(reviewedSubId, fileIdsToCleanup);
+    }
 
     res.json({
       success: true,
@@ -382,4 +458,58 @@ export async function getOfferActivity(req: AuthenticatedRequest, res: Response)
   } catch {
     res.status(500).json({ success: false, error: { message: 'Unable to load your offer activity.' } });
   }
+}
+
+export async function executeProofCleanup(submissionId: string, fileIds: string[]): Promise<{ ok: boolean; error?: string }> {
+  try {
+    for (const fid of fileIds) {
+      await deleteProofFromGridFS(fid);
+    }
+    await OfferSubmission.updateOne(
+      { _id: submissionId, status: 'APPROVED' },
+      {
+        $set: {
+          proofCleanupStatus: 'DONE',
+          proofDeletedAt: new Date(),
+          proofCleanupError: '',
+        },
+        $unset: { proofFileId: 1, proofUrl: 1, proofFiles: 1 },
+      }
+    );
+    return { ok: true };
+  } catch (err: any) {
+    const msg = String(err?.message || 'GridFS delete failed').slice(0, 450);
+    await OfferSubmission.updateOne(
+      { _id: submissionId, status: 'APPROVED' },
+      {
+        $set: {
+          proofCleanupStatus: 'FAILED',
+          proofCleanupError: msg,
+        },
+      }
+    ).catch(() => {});
+    logger.warn({ submissionId, err: msg }, 'Post-approval proof cleanup failed; marked retryable');
+    return { ok: false, error: msg };
+  }
+}
+
+export async function retryOfferProofCleanup(req: AuthenticatedRequest, res: Response): Promise<void> {
+  if (!Types.ObjectId.isValid(req.params.id)) {
+    res.status(400).json({ success: false, error: { message: 'Invalid submission ID.' } });
+    return;
+  }
+  const sub = await OfferSubmission.findOne({ _id: req.params.id, status: 'APPROVED' }).lean();
+  if (!sub) {
+    res.status(404).json({ success: false, error: { message: 'Approved submission not found.' } });
+    return;
+  }
+  const collected = new Set<string>();
+  if (sub.proofFileId) collected.add(sub.proofFileId);
+  if (Array.isArray((sub as any).proofFiles)) {
+    for (const f of (sub as any).proofFiles) {
+      if (f?.fileId) collected.add(f.fileId);
+    }
+  }
+  const result = await executeProofCleanup(sub._id.toString(), Array.from(collected));
+  res.status(result.ok ? 200 : 500).json({ success: result.ok, data: result });
 }

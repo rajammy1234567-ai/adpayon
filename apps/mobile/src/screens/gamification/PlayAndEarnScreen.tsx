@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   Easing,
   Platform,
@@ -38,7 +38,7 @@ const SEGMENT_COLORS = [
   '#059669', // Emerald
   '#B91C1C', // Deep Red
   '#2563EB', // Blue
-  '#F59E0B', // Bright Gold
+  '#FACC15', // Bright Gold
   '#7C3AED', // Purple
 ];
 
@@ -125,7 +125,7 @@ export const PlayAndEarnScreen: React.FC = () => {
   const handleSpin = async () => {
     if (isSpinning) return;
     if (spinActivity && spinActivity.attemptsRemainingToday <= 0) {
-      Alert.alert('Daily Limit Reached', 'You have used all your spin attempts for today. Check back tomorrow!');
+      appAlert('Daily Limit Reached', 'You have used all your spin attempts for today. Check back tomorrow!');
       return;
     }
 
@@ -167,7 +167,7 @@ export const PlayAndEarnScreen: React.FC = () => {
       });
     } catch (err: any) {
       setIsSpinning(false);
-      Alert.alert('Spin Failed', err.message || 'Spin wheel attempt failed.');
+      appAlert('Spin Failed', err.message || 'Spin wheel attempt failed.');
     }
   };
 
@@ -184,7 +184,7 @@ export const PlayAndEarnScreen: React.FC = () => {
       setScratchedPatches(new Array(9).fill(true));
       await Promise.all([loadActivities(), fetchSummary()]);
     } catch (err: any) {
-      Alert.alert('Scratch Card', err.message || 'Scratch card attempt failed.');
+      appAlert('Scratch Card', err.message || 'Scratch card attempt failed.');
     } finally {
       setIsScratching(false);
     }
@@ -286,10 +286,10 @@ export const PlayAndEarnScreen: React.FC = () => {
     try {
       setPuzzleValidating(true);
       const res = await validatePuzzleApi({ finalBoard, moves, elapsedSeconds });
-      Alert.alert('Puzzle Solved! 🧩', res.message);
+      appAlert('Puzzle Solved! 🧩', res.message);
       await Promise.all([loadActivities(), fetchSummary()]);
     } catch (err: any) {
-      Alert.alert('Puzzle Validation', err.message || 'Validation failed.');
+      appAlert('Puzzle Validation', err.message || 'Validation failed.');
     } finally {
       setPuzzleValidating(false);
     }
@@ -307,7 +307,7 @@ export const PlayAndEarnScreen: React.FC = () => {
       setSelectedAnswers({});
       setQuizResult(null);
     } catch (err: any) {
-      Alert.alert('Daily Quiz', err.message || 'Failed to load quiz.');
+      appAlert('Daily Quiz', err.message || 'Failed to load quiz.');
       navigateToGame('NONE');
     } finally {
       setLoading(false);
@@ -326,7 +326,7 @@ export const PlayAndEarnScreen: React.FC = () => {
       setQuizResult(res);
       await Promise.all([loadActivities(), fetchSummary()]);
     } catch (err: any) {
-      Alert.alert('Quiz Submission Error', err.message || 'Failed to submit quiz.');
+      appAlert('Quiz Submission Error', err.message || 'Failed to submit quiz.');
     } finally {
       setQuizSubmitting(false);
     }
@@ -947,9 +947,9 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: 'hidden',
     marginVertical: 14,
-    backgroundColor: '#FFFBEB',
+    backgroundColor: '#FEFCE8',
     borderWidth: 2,
-    borderColor: '#F59E0B',
+    borderColor: '#FACC15',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -966,7 +966,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 0.5,
-    borderColor: '#B45309',
+    borderColor: '#211A35',
   },
   scratchPatchFoil: {
     backgroundColor: '#D97706',

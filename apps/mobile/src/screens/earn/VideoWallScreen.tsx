@@ -1,56 +1,84 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
   Image,
-  Linking,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { formatUsd } from '@adpayon/shared';
-import { Badge } from '../../components/ui/Badge';
-import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
-import { Header } from '../../components/ui/Header';
-import { Modal } from '../../components/ui/Modal';
-import { ProofImagePicker } from '../../components/ui/ProofImagePicker';
-import { THEME } from '../../constants/theme';
-import { getTaskFeedApi, submitTaskProofApi, TaskFeedItem } from '../../services/api/task.api';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { ArrowLeft, Clock, Play } from 'lucide-react-native';
+import { RootStackParamList } from '../../navigation/types';
+import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
+import { useWalletStore } from '../../store/walletStore';
+import { getPublishedVideosApi } from '../../services/api/features.api';
+
+interface VideoItem {
+  id: string;
+  title: string;
+  rewardCoins: number;
+  durationSeconds: number;
+  thumbnailUrl: string;
+  videoUrl: string;
+  isCompleted?: boolean;
+}
+
+function resolveYoutubeThumbnail(url: string): string {
+  try {
+    const u = new URL((url || '').trim());
+    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+    let id = '';
+    if (host === 'youtu.be') {
+      id = u.pathname.split('/').filter(Boolean)[0] || '';
+    } else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+      if (u.pathname === '/watch') {
+        id = u.searchParams.get('v') || '';
+      } else {
+        const parts = u.pathname.split('/').filter(Boolean);
+        if (parts.length >= 2 && ['shorts', 'embed', 'live', 'v'].includes(parts[0])) {
+          id = parts[1];
+        }
+      }
+    }
+    return /^[a-zA-Z0-9_-]{11}$/.test(id) ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : '';
+  } catch {
+    return '';
+  }
+}
 
 export const VideoWallScreen: React.FC = () => {
-  const [tasks, setTasks] = useState<TaskFeedItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const bottomSpacing = useBottomTabSpacing() + 30;
+  const { availablePoints } = useWalletStore();
   const [refreshing, setRefreshing] = useState(false);
+  const [videoList, setVideoList] = useState<VideoItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
 
-  // Proof submission modal state
-  const [activeTask, setActiveTask] = useState<TaskFeedItem | null>(null);
-  const [isModalVisible, setIsModalVisible] = useState(false);
-  const [proofFileId, setProofFileId] = useState('');
-  const [proofUrl, setProofUrl] = useState('');
-  const [proofNotes, setProofNotes] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const loadVideoTasks = async () => {
+  const loadVideos = async () => {
     try {
-      const res = await getTaskFeedApi();
-      if (res.success && res.data?.tasks) {
-        const videoTasks = res.data.tasks.filter(
-          (t: any) =>
-            t.category === 'VIDEO_WATCH' ||
-            t.category === 'YOUTUBE_LEARNING' ||
-            t.category === 'VIDEO' ||
-            (t.title && t.title.toLowerCase().includes('video')) ||
-            (t.instructions && t.instructions.toLowerCase().includes('video'))
-        );
-        setTasks(videoTasks);
-      }
-    } catch (err: any) {
-      console.error('Failed to load video tasks:', err);
+      const items = await getPublishedVideosApi();
+      setFailedThumbs({});
+      setVideoList(
+        (items || []).map((v: any) => {
+          const videoUrl = v.videoUrl || '';
+          const resolved = resolveYoutubeThumbnail(videoUrl) || v.thumbnailUrl || '';
+          return {
+            id: v.id || v._id,
+            title: v.title,
+            rewardCoins: v.rewardPoints || 20,
+            durationSeconds: v.durationSeconds || 60,
+            thumbnailUrl: resolved,
+            videoUrl,
+          };
+        })
+      );
+    } catch {
+      setVideoList([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -58,229 +86,112 @@ export const VideoWallScreen: React.FC = () => {
   };
 
   useEffect(() => {
-    loadVideoTasks();
+    loadVideos();
   }, []);
 
   const onRefresh = () => {
     setRefreshing(true);
-    loadVideoTasks();
-  };
-
-  const handleDirectWatch = (task: TaskFeedItem) => {
-    const targetUrl =
-      task.externalActionUrl ||
-      task.videoWatchConfig?.videoUrl ||
-      (task as any).youtubeLearningConfig?.youtubeUrl ||
-      'https://www.youtube.com';
-
-    Linking.openURL(targetUrl).catch(() => {
-      Alert.alert('Cannot Open Video', 'Unable to launch target video URL. Please check your connection.');
-    });
-  };
-
-  const handleOpenProofModal = (task: TaskFeedItem) => {
-    setActiveTask(task);
-    setProofFileId('');
-    setProofUrl(task.userSubmission?.proofUrl || '');
-    setProofNotes(task.userSubmission?.notes || '');
-    setIsModalVisible(true);
-  };
-
-  const handleSubmitProof = async () => {
-    if (!activeTask) return;
-    if (!proofFileId && !proofUrl) {
-      Alert.alert('Screenshot Required', 'Please attach a screenshot proof before submitting.');
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const res = await submitTaskProofApi(activeTask.id, {
-        proofFileId,
-        proofUrl,
-        notes: proofNotes.trim() || undefined,
-      });
-
-      if (res.success) {
-        setIsModalVisible(false);
-        setActiveTask(null);
-        setProofFileId('');
-        setProofUrl('');
-        setProofNotes('');
-        await loadVideoTasks();
-        Alert.alert(
-          'Submitted for Admin Review',
-          `Your video watch screenshot has been submitted. +${activeTask.rewardPoints} PTS (${formatUsd(activeTask.rewardPoints * 0.001)} USD) will be credited upon approval.`
-        );
-      } else {
-        throw new Error(res.data?.message || 'Submission failed');
-      }
-    } catch (err: any) {
-      Alert.alert('Submission Error', err.message || 'Failed to submit proof. Please try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
+    loadVideos();
   };
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
-      <Header
-        title="Video Wall"
-        subtitle="Watch partner videos & submit screenshot proof to earn rewards"
-      />
-
-      <FlatList
-        data={tasks}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={THEME.colors.primary}
-          />
-        }
-        ListHeaderComponent={
-          <View style={styles.bannerNotice}>
-            <Text style={styles.bannerNoticeText}>
-              🎬 Watch the full video, capture your completion screenshot, and tap "Submit Proof" for manual review approval.
-            </Text>
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => navigation.goBack()}
+            style={styles.backButton}
+          >
+            <ArrowLeft size={20} color="#211A35" />
+          </TouchableOpacity>
+          <View>
+            <Text style={styles.headerTitle}>Watch Video</Text>
+            <Text style={styles.headerSubtitle}>पूरा देखो, Points पाओ</Text>
           </View>
-        }
-        ListEmptyComponent={
-          loading ? (
-            <View style={styles.loaderBox}>
-              <ActivityIndicator size="large" color={THEME.colors.primary} />
-              <Text style={styles.loaderText}>Loading video tasks...</Text>
-            </View>
-          ) : (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyEmoji}>🎬</Text>
-              <Text style={styles.emptyTitle}>No Video Tasks Available</Text>
-              <Text style={styles.emptyDesc}>All active video campaigns have been completed. Check back soon!</Text>
-            </View>
-          )
-        }
-        renderItem={({ item }) => {
-          const subStatus = item.userSubmission?.status;
-          const rejectionReason = item.userSubmission?.rejectionReason;
+        </View>
 
-          return (
-            <Card variant="default" style={styles.taskCard}>
-              <View style={styles.cardHeader}>
-                <View style={styles.categoryBadge}>
-                  <Text style={styles.categoryBadgeText}>🎬 VIDEO REWARD</Text>
-                </View>
-                <View style={styles.rewardChip}>
-                  <Text style={styles.rewardPointsText}>+{item.rewardPoints} PTS</Text>
-                  <Text style={styles.rewardUsdText}>({formatUsd(item.rewardPoints * 0.001)})</Text>
-                </View>
-              </View>
+        {/* Coin Balance Chip */}
+        <View style={styles.coinChip}>
+          <View style={styles.coinIconBadge}>
+            <Text style={styles.coinIconText}>A</Text>
+          </View>
+          <Text style={styles.coinAmount}>{availablePoints.toLocaleString()}</Text>
+        </View>
+      </View>
 
-              <Text style={styles.taskTitle}>{item.title}</Text>
-              <Text style={styles.taskDesc} numberOfLines={2}>
-                {item.description || item.instructions || 'Watch the video and upload proof.'}
-              </Text>
-
-              {/* Rejection Notice Banner */}
-              {subStatus === 'REJECTED' && rejectionReason ? (
-                <View style={styles.rejectionNoticeCard}>
-                  <Text style={styles.rejectionNoticeTitle}>⚠️ Submission Rejected by Reviewer</Text>
-                  <Text style={styles.rejectionNoticeText}>
-                    {rejectionReason}. Tap "Resubmit Proof" to upload a corrected capture.
-                  </Text>
-                </View>
-              ) : null}
-
-              {/* Dual Action Row: Watch button (direct URL) vs Submit Proof button */}
-              <View style={styles.dualActionRow}>
-                <Button
-                  title={`Watch (+${item.rewardPoints}) ↗️`}
-                  variant="primary"
-                  size="sm"
-                  onPress={() => handleDirectWatch(item)}
-                  style={styles.actionBtn}
-                />
-                <Button
-                  title={
-                    subStatus === 'PENDING_REVIEW'
-                      ? 'Under Review ⏳'
-                      : subStatus === 'REJECTED'
-                      ? 'Resubmit Proof ⚠️'
-                      : subStatus === 'VERIFIED'
-                      ? 'Completed ✅'
-                      : 'Submit Proof 📤'
-                  }
-                  disabled={subStatus === 'VERIFIED'}
-                  variant={
-                    subStatus === 'REJECTED'
-                      ? 'danger'
-                      : subStatus === 'PENDING_REVIEW'
-                      ? 'secondary'
-                      : 'outline'
-                  }
-                  size="sm"
-                  onPress={() => handleOpenProofModal(item)}
-                  style={styles.actionBtn}
-                />
-              </View>
-            </Card>
-          );
-        }}
-      />
-
-      {/* Proof Submission Modal */}
-      <Modal
-        visible={isModalVisible}
-        onClose={() => {
-          if (!isSubmitting) {
-            setIsModalVisible(false);
-            setActiveTask(null);
-          }
-        }}
-        title={activeTask?.title || 'Submit Screenshot Proof'}
+      <ScrollView
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomSpacing }]}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#7C3AED" />}
+        showsVerticalScrollIndicator={false}
       >
-        {activeTask && (
-          <View style={styles.modalContent}>
-            {activeTask.userSubmission?.status === 'REJECTED' && (
-              <View style={styles.rejectionNoticeCard}>
-                <Text style={styles.rejectionNoticeTitle}>⚠️ Previous Submission Rejected</Text>
-                <Text style={styles.rejectionNoticeText}>
-                  Reason: {activeTask.userSubmission.rejectionReason}. Please upload a clear screenshot showing full watch time.
-                </Text>
-              </View>
-            )}
-
-            <Text style={styles.modalInstructions}>
-              {activeTask.instructions || '1. Watch the video.\n2. Take a screenshot.\n3. Upload your proof below.'}
-            </Text>
-
-            <ProofImagePicker
-              onProofUploaded={(proof) => {
-                setProofFileId(proof?.fileId || '');
-                setProofUrl(proof?.url || '');
-              }}
-              label="Attach Video Screenshot *"
-              helperText="Upload clear JPEG or PNG capture showing completed video watch duration."
-              initialProofUrl={proofUrl || activeTask.userSubmission?.proofUrl}
-            />
-
-            <Button
-              title={
-                isSubmitting
-                  ? 'Submitting Proof...'
-                  : `Submit Proof for Admin Review (+${activeTask.rewardPoints} PTS)`
-              }
-              onPress={handleSubmitProof}
-              variant="primary"
-              size="lg"
-              disabled={isSubmitting || (!proofFileId && !proofUrl)}
-              isLoading={isSubmitting}
-              style={{ marginTop: 16 }}
-            />
+        {/* Sponsored Banner */}
+        <View style={styles.sponsoredBanner}>
+          <View style={styles.sponsoredBadge}>
+            <Text style={styles.sponsoredText}>SPONSORED • TRAVEL INDIA (DEMO)</Text>
           </View>
-        )}
-      </Modal>
+          <Image
+            source={{
+              uri: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1000&q=80',
+            }}
+            style={styles.sponsoredImage}
+            resizeMode="cover"
+          />
+        </View>
+
+        {/* Video Cards */}
+        {videoList.map((video) => (
+          <TouchableOpacity
+            key={video.id}
+            activeOpacity={0.9}
+            onPress={() =>
+              navigation.navigate('VideoWatchTask', {
+                taskId: video.id,
+              })
+            }
+            style={styles.videoCard}
+          >
+            <View style={styles.thumbnailWrapper}>
+              {video.thumbnailUrl && !failedThumbs[video.id] ? (
+                <Image
+                  source={{ uri: video.thumbnailUrl }}
+                  style={styles.thumbnail}
+                  resizeMode="cover"
+                  onError={() => setFailedThumbs((prev) => ({ ...prev, [video.id]: true }))}
+                />
+              ) : (
+                <View style={[styles.thumbnail, { backgroundColor: '#1E1633', alignItems: 'center', justifyContent: 'center' }]}>
+                  <Play size={34} color="#A78BFA" />
+                </View>
+              )}
+              <View style={styles.playOverlay}>
+                <View style={styles.playCircle}>
+                  <Play size={20} color="#FFFFFF" fill="#FFFFFF" />
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.cardFooter}>
+              <Text style={styles.videoTitle} numberOfLines={1}>
+                {video.title}
+              </Text>
+              <View style={styles.footerRight}>
+                <View style={styles.rewardPill}>
+                  <Text style={styles.rewardPlus}>+{video.rewardCoins}</Text>
+                  <View style={styles.coinTiny}>
+                    <Text style={styles.coinTinyText}>A</Text>
+                  </View>
+                </View>
+                <View style={styles.durationRow}>
+                  <Clock size={11} color="#716A80" />
+                  <Text style={styles.durationText}>{video.durationSeconds}s</Text>
+                </View>
+              </View>
+            </View>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
     </SafeAreaView>
   );
 };
@@ -288,146 +199,202 @@ export const VideoWallScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: '#F8F7FC',
   },
-  list: {
-    padding: THEME.spacing.lg,
-    paddingBottom: 40,
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
   },
-  bannerNotice: {
-    backgroundColor: 'rgba(59, 130, 246, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.25)',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 8,
-  },
-  bannerNoticeText: {
-    fontSize: 12,
-    color: '#1E40AF',
-    lineHeight: 17,
-    fontWeight: '600',
-  },
-  taskCard: {
-    padding: 16,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(229, 9, 20, 0.12)',
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  backButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
-    marginBottom: 8,
+    justifyContent: 'center',
   },
-  categoryBadge: {
-    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#211A35',
+  },
+  headerSubtitle: {
+    fontSize: 11.5,
+    color: '#716A80',
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  coinChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEFCE8',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 20,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    gap: 6,
+  },
+  coinIconBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FACC15',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coinIconText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  coinAmount: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#211A35',
+  },
+  scrollContent: {
+    padding: 16,
+    gap: 14,
+  },
+  sponsoredBanner: {
+    height: 120,
+    borderRadius: 16,
+    overflow: 'hidden',
+    position: 'relative',
+    borderWidth: 1,
+    borderColor: '#ECE8F3',
+  },
+  sponsoredBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
+    zIndex: 10,
   },
-  categoryBadgeText: {
-    fontSize: 10,
+  sponsoredText: {
+    color: '#FFFFFF',
+    fontSize: 9,
     fontWeight: '800',
-    color: '#2563EB',
+    letterSpacing: 0.4,
   },
-  rewardChip: {
+  sponsoredImage: {
+    width: '100%',
+    height: '100%',
+  },
+  videoCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#ECE8F3',
+    shadowColor: '#211A35',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  thumbnailWrapper: {
+    width: '100%',
+    height: 170,
+    position: 'relative',
+    backgroundColor: '#211A35',
+  },
+  thumbnail: {
+    width: '100%',
+    height: '100%',
+  },
+  playOverlay: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.25)',
+  },
+  playCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(124, 58, 237, 0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: THEME.colors.goldGlow,
-    borderWidth: 1,
-    borderColor: THEME.colors.goldDark,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
-  rewardPointsText: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: THEME.colors.goldLight,
-  },
-  rewardUsdText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: THEME.colors.textSecondary,
-  },
-  taskTitle: {
-    fontSize: 15,
+  videoTitle: {
+    flex: 1,
+    fontSize: 13.5,
     fontWeight: '800',
-    color: THEME.colors.textPrimary,
-    marginBottom: 4,
+    color: '#211A35',
+    paddingRight: 10,
   },
-  taskDesc: {
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-    lineHeight: 17,
-    marginBottom: 12,
-  },
-  rejectionNoticeCard: {
-    backgroundColor: 'rgba(239, 68, 68, 0.08)',
-    borderColor: 'rgba(239, 68, 68, 0.3)',
-    borderWidth: 1,
-    padding: 10,
-    borderRadius: 8,
-    marginBottom: 12,
-  },
-  rejectionNoticeTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: THEME.colors.danger,
-    marginBottom: 2,
-  },
-  rejectionNoticeText: {
-    fontSize: 11,
-    color: THEME.colors.danger,
-    lineHeight: 15,
-  },
-  dualActionRow: {
+  footerRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    width: '100%',
   },
-  actionBtn: {
-    flex: 1,
-  },
-  loaderBox: {
-    padding: 40,
+  rewardPill: {
+    flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#FEFCE8',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    gap: 4,
   },
-  loaderText: {
-    marginTop: 10,
+  rewardPlus: {
     fontSize: 12,
-    color: THEME.colors.textSecondary,
-  },
-  emptyBox: {
-    padding: 40,
-    alignItems: 'center',
-  },
-  emptyEmoji: {
-    fontSize: 38,
-    marginBottom: 8,
-  },
-  emptyTitle: {
-    fontSize: 15,
     fontWeight: '800',
-    color: THEME.colors.textPrimary,
+    color: '#D97706',
   },
-  emptyDesc: {
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 4,
+  coinTiny: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#FACC15',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  modalContent: {
-    paddingVertical: 10,
+  coinTinyText: {
+    color: '#FFFFFF',
+    fontSize: 8,
+    fontWeight: '900',
   },
-  modalInstructions: {
-    fontSize: 13,
-    color: THEME.colors.textSecondary,
-    lineHeight: 18,
-    marginBottom: 12,
+  durationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  durationText: {
+    fontSize: 11,
+    color: '#716A80',
+    fontWeight: '600',
   },
 });

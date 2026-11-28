@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
   ActivityIndicator,
-  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -59,14 +59,14 @@ export const DailyStreakScreen: React.FC = () => {
     try {
       setClaiming(true);
       const res = await claimAttendanceApi();
-      Alert.alert(
+      appAlert(
         'Attendance Claimed! 🔥',
         `${res.message}\n+${res.pointsAwarded} points (${formatUsd(res.usdValue)} USD) added to your ledger.`
       );
       // Reload server status and refresh wallet balance
       await Promise.all([loadStatus(), fetchSummary()]);
     } catch (err: any) {
-      Alert.alert('Claim Failed', err.message || 'Unable to record attendance. Please try again.');
+      appAlert('Claim Failed', err.message || 'Unable to record attendance. Please try again.');
     } finally {
       setClaiming(false);
     }

@@ -1,31 +1,28 @@
 import React, { useEffect, useState } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
   ActivityIndicator,
-  Alert,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { AttendanceStatusResponse, DailyAttendanceDay, formatUsd } from '@adpayon/shared';
-import { Button } from '../ui/Button';
-import { Card } from '../ui/Card';
-import { THEME } from '../../constants/theme';
+import { Calendar, Check } from 'lucide-react-native';
+import { AttendanceStatusResponse, DailyAttendanceDay } from '@adpayon/shared';
 import { getAttendanceStatusApi, claimAttendanceApi } from '../../services/api/features.api';
 import { useAuthStore } from '../../store/authStore';
 import { useWalletStore } from '../../store/walletStore';
-import { RootStackParamList } from '../../navigation/types';
 
 export const HomeDailyAttendanceCard: React.FC = () => {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { updateUser } = useAuthStore();
-  const { fetchSummary } = useWalletStore();
+  const { fetchSummary, availablePoints } = useWalletStore();
 
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
   const [status, setStatus] = useState<AttendanceStatusResponse | null>(null);
+
+  // Points per day matching the video: D1: 5, D2: 10, D3: 15, D4: 20, D5: 25, D6: 30, D7: 50
+  const defaultDayCoins = [5, 10, 15, 20, 25, 30, 50];
 
   const loadStatus = async () => {
     try {
@@ -37,22 +34,22 @@ export const HomeDailyAttendanceCard: React.FC = () => {
         }
       }
     } catch {
-      // Fallback offline mock for display if unauthenticated
+      // Local fallback
       setStatus({
         currentStreak: 1,
         claimedToday: false,
         canClaim: true,
-        dayOfCycle: 2,
-        todayPoints: 10,
-        todayUsd: 0.01,
+        dayOfCycle: 1,
+        todayPoints: 5,
+        todayUsd: 0.05,
         cycleDays: [
-          { day: 1, points: 10, usdValue: 0.01, isClaimed: true, isToday: false, isLocked: false },
-          { day: 2, points: 15, usdValue: 0.015, isClaimed: false, isToday: true, isLocked: false },
-          { day: 3, points: 20, usdValue: 0.02, isClaimed: false, isToday: false, isLocked: true },
-          { day: 4, points: 25, usdValue: 0.025, isClaimed: false, isToday: false, isLocked: true },
-          { day: 5, points: 30, usdValue: 0.03, isClaimed: false, isToday: false, isLocked: true },
-          { day: 6, points: 40, usdValue: 0.04, isClaimed: false, isToday: false, isLocked: true },
-          { day: 7, points: 250, usdValue: 0.25, isClaimed: false, isToday: false, isLocked: true },
+          { day: 1, points: 5, usdValue: 0.05, isClaimed: false, isToday: true, isLocked: false },
+          { day: 2, points: 10, usdValue: 0.1, isClaimed: false, isToday: false, isLocked: true },
+          { day: 3, points: 15, usdValue: 0.15, isClaimed: false, isToday: false, isLocked: true },
+          { day: 4, points: 20, usdValue: 0.2, isClaimed: false, isToday: false, isLocked: true },
+          { day: 5, points: 25, usdValue: 0.25, isClaimed: false, isToday: false, isLocked: true },
+          { day: 6, points: 30, usdValue: 0.3, isClaimed: false, isToday: false, isLocked: true },
+          { day: 7, points: 50, usdValue: 0.5, isClaimed: false, isToday: false, isLocked: true },
         ],
       });
     } finally {
@@ -65,225 +62,275 @@ export const HomeDailyAttendanceCard: React.FC = () => {
   }, []);
 
   const handleClaim = async () => {
-    if (!status?.canClaim || claiming) return;
+    if (!status?.canClaim || status?.claimedToday || claiming) return;
 
     try {
       setClaiming(true);
       const res = await claimAttendanceApi();
-      Alert.alert(
-        'Attendance Checked In! 🔥',
-        `${res.message || 'Streak updated'}\n+${res.pointsAwarded || 10} points (${formatUsd(res.usdValue || 0.01)} USD) added to your wallet.`
+      const pts = res.pointsAwarded || status.todayPoints || 5;
+      appAlert(
+        'बधाई हो! 🎉',
+        `आपकी आज की Attendance दर्ज हो गई है!\n+${pts} Points आपके वॉलेट में जुड़ गए हैं।`
       );
       await Promise.all([loadStatus(), fetchSummary()]);
     } catch (err: any) {
-      Alert.alert('Attendance Error', err.message || 'Unable to record check-in. Please try again.');
+      appAlert('Attendance Notice', err?.message || 'Unable to claim daily attendance right now.');
     } finally {
       setClaiming(false);
     }
   };
 
-  const currentStreak = status?.currentStreak || 0;
   const isClaimedToday = status?.claimedToday || false;
-  const todayPoints = status?.todayPoints || 10;
-  const todayUsd = status?.todayUsd || 0.01;
-  const cycleDays: DailyAttendanceDay[] = status?.cycleDays || [];
+  const dayOfCycle = status?.dayOfCycle || 1;
+  const todayCoins = status?.todayPoints ?? defaultDayCoins[dayOfCycle - 1] ?? 5;
+  const nextDay = Math.min(dayOfCycle + 1, 7);
 
   return (
-    <Card variant="default" style={styles.card}>
+    <View style={styles.card}>
       {/* Header Row */}
       <View style={styles.headerRow}>
-        <View style={styles.headerTitleRow}>
-          <Text style={styles.headerEmoji}>🔥</Text>
+        <View style={styles.headerLeft}>
+          <View style={styles.calIconBox}>
+            <Calendar size={18} color="#D97706" />
+          </View>
           <View>
             <Text style={styles.title}>Daily Attendance</Text>
-            <Text style={styles.subtitle}>Check in 7 consecutive days for 250 pts bonus</Text>
+            <Text style={styles.subtitle}>रोज़ आओ, streak बढ़ाओ</Text>
           </View>
         </View>
 
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate('DailyStreak')}
-          style={styles.streakPill}
-        >
-          <Text style={styles.streakPillEmoji}>🔥</Text>
-          <Text style={styles.streakPillText}>{currentStreak}d Streak</Text>
-        </TouchableOpacity>
+        <View style={styles.dayBadge}>
+          <Text style={styles.dayBadgeText}>Day {dayOfCycle}/7</Text>
+        </View>
       </View>
 
-      {/* 7-Day Calendar Strip */}
-      <View style={styles.stripRow}>
-        {cycleDays.map((item) => {
-          const isToday = item.isToday;
-          const isClaimed = item.isClaimed;
-          const isMilestone = item.day === 7;
+      {/* 7 Days Strip */}
+      <View style={styles.daysStrip}>
+        {defaultDayCoins.map((Points, index) => {
+          const dNum = index + 1;
+          const isDone = isClaimedToday ? dNum <= dayOfCycle : dNum < dayOfCycle;
+          const isCurrent = dNum === dayOfCycle && !isClaimedToday;
 
           return (
             <View
-              key={item.day}
+              key={dNum}
               style={[
-                styles.dayBox,
-                isClaimed && styles.dayBoxClaimed,
-                isToday && styles.dayBoxToday,
-                isMilestone && styles.dayBoxMilestone,
+                styles.dayCol,
+                isCurrent && styles.dayColCurrent,
+                isDone && styles.dayColDone,
               ]}
             >
-              <Text style={[styles.dayLabel, isToday && styles.dayLabelToday]}>
-                D{item.day}
+              <Text style={[styles.dayLabel, isCurrent && styles.dayLabelCurrent]}>
+                D{dNum}
               </Text>
-              <Text style={styles.dayIcon}>
-                {isClaimed ? '✓' : isMilestone ? '👑' : '🪙'}
+              <View
+                style={[
+                  styles.dayCircle,
+                  isDone && styles.dayCircleDone,
+                  isCurrent && styles.dayCircleCurrent,
+                ]}
+              >
+                {isDone ? (
+                  <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                ) : (
+                  <View style={styles.coinMini}>
+                    <Text style={styles.coinMiniText}>A</Text>
+                  </View>
+                )}
+              </View>
+              <Text style={[styles.coinsText, isDone && styles.coinsTextDone]}>
+                {Points}
               </Text>
-              <Text style={[styles.dayPoints, isToday && styles.dayPointsToday]}>
-                +{item.points}
-              </Text>
-              {isToday ? <View style={styles.todayIndicator} /> : null}
             </View>
           );
         })}
       </View>
 
-      {/* Check-In Action Button */}
-      <View style={styles.actionRow}>
-        <Button
-          title={
-            claiming
-              ? 'Checking In...'
-              : isClaimedToday
-              ? '✓ Checked In for Today'
-              : `🎁 Check-In Today (+${todayPoints} pts / ${formatUsd(todayUsd)})`
-          }
+      {/* Action / Claimed State */}
+      {isClaimedToday ? (
+        <View style={styles.completedBadge}>
+          <Check size={18} color="#059669" strokeWidth={2.6} />
+          <Text style={styles.completedText}>Attendance लग गई • कल Day {nextDay}</Text>
+        </View>
+      ) : (
+        <TouchableOpacity
+          activeOpacity={0.88}
           onPress={handleClaim}
-          variant={isClaimedToday ? 'secondary' : 'primary'}
-          size="sm"
-          disabled={isClaimedToday || claiming}
-          isLoading={claiming}
-          style={styles.checkInBtn}
-        />
-      </View>
-    </Card>
+          disabled={claiming}
+          style={styles.claimButton}
+        >
+          {claiming ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.claimButtonText}>
+              आज की Attendance लगाएं • +{todayCoins}
+            </Text>
+          )}
+        </TouchableOpacity>
+      )}
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   card: {
-    padding: 14,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(229, 9, 20, 0.15)',
+    marginHorizontal: 16,
+    marginVertical: 8,
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#ECE8F3',
+    shadowColor: '#211A35',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
   },
   headerRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    justifyContent: 'space-between',
+    marginBottom: 14,
   },
-  headerTitleRow: {
+  headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    flex: 1,
+    gap: 10,
   },
-  headerEmoji: {
-    fontSize: 22,
+  calIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#FEFCE8',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
   },
   title: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
-    color: THEME.colors.textPrimary,
+    color: '#211A35',
   },
   subtitle: {
     fontSize: 11,
-    color: THEME.colors.textSecondary,
+    color: '#716A80',
     marginTop: 1,
+    fontWeight: '500',
   },
-  streakPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(217, 119, 6, 0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(217, 119, 6, 0.3)',
+  dayBadge: {
+    backgroundColor: '#FEF3C7',
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 20,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
-  streakPillEmoji: {
-    fontSize: 12,
-  },
-  streakPillText: {
+  dayBadgeText: {
+    color: '#D97706',
     fontSize: 11,
     fontWeight: '800',
-    color: '#D97706',
   },
-  stripRow: {
+  daysStrip: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 5,
-    marginVertical: 6,
+    marginVertical: 8,
   },
-  dayBox: {
+  dayCol: {
+    alignItems: 'center',
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 2,
-    borderRadius: 8,
-    backgroundColor: '#F9FAFB',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    minHeight: 52,
-    position: 'relative',
   },
-  dayBoxClaimed: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0',
+  dayColCurrent: {
+    transform: [{ scale: 1.05 }],
   },
-  dayBoxToday: {
-    borderColor: THEME.colors.primary,
-    backgroundColor: 'rgba(229, 9, 20, 0.05)',
-    borderWidth: 1.5,
-  },
-  dayBoxMilestone: {
-    borderColor: '#F59E0B',
-    backgroundColor: '#FFFBEB',
+  dayColDone: {
+    opacity: 0.9,
   },
   dayLabel: {
-    fontSize: 9,
+    fontSize: 10,
+    color: '#716A80',
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  dayLabelCurrent: {
+    color: '#7C3AED',
+    fontWeight: '800',
+  },
+  dayCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 2,
+    borderWidth: 1,
+    borderColor: '#ECE8F3',
+  },
+  dayCircleCurrent: {
+    backgroundColor: '#F5F3FF',
+    borderColor: '#7C3AED',
+    borderWidth: 1.5,
+  },
+  dayCircleDone: {
+    backgroundColor: '#10B981',
+    borderColor: '#059669',
+  },
+  coinMini: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#FACC15',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coinMiniText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '900',
+  },
+  coinsText: {
+    fontSize: 11,
+    color: '#716A80',
     fontWeight: '700',
-    color: THEME.colors.textSecondary,
-    marginBottom: 2,
+    marginTop: 4,
   },
-  dayLabelToday: {
-    color: THEME.colors.primary,
+  coinsTextDone: {
+    color: '#10B981',
+  },
+  claimButton: {
+    marginTop: 12,
+    height: 44,
+    backgroundColor: '#7C3AED',
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#7C3AED',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  claimButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
     fontWeight: '800',
   },
-  dayIcon: {
-    fontSize: 13,
-    marginBottom: 2,
+  completedBadge: {
+    marginTop: 12,
+    height: 44,
+    backgroundColor: '#ECFDF5',
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
-  dayPoints: {
-    fontSize: 9,
+  completedText: {
+    color: '#059669',
+    fontSize: 13.5,
     fontWeight: '800',
-    color: THEME.colors.textPrimary,
-  },
-  dayPointsToday: {
-    color: THEME.colors.primary,
-  },
-  todayIndicator: {
-    position: 'absolute',
-    bottom: -1,
-    width: 14,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: THEME.colors.primary,
-  },
-  actionRow: {
-    marginTop: 8,
-  },
-  checkInBtn: {
-    width: '100%',
   },
 });

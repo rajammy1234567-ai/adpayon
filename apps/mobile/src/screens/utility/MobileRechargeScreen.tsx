@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
-  Alert,
   FlatList,
 
   ScrollView,
@@ -32,15 +32,15 @@ export const MobileRechargeScreen: React.FC = () => {
 
   const handleRecharge = () => {
     if (!selectedPlan) {
-      Alert.alert('Error', 'Please select a recharge plan');
+      appAlert('Error', 'Please select a recharge plan');
       return;
     }
     if (!/^[6-9]\d{9}$/.test(mobileNumber)) {
-      Alert.alert('Error', 'Please enter a valid 10-digit mobile number');
+      appAlert('Error', 'Please enter a valid 10-digit mobile number');
       return;
     }
     if (selectedPlan.amountPaise > summary.mainBalancePaise) {
-      Alert.alert(
+      appAlert(
         'Insufficient Balance',
         `Recharge requires ${formatPaiseToRupees(selectedPlan.amountPaise)}, but your spendable wallet has ${formatPaiseToRupees(summary.mainBalancePaise)}.`
       );
@@ -52,7 +52,7 @@ export const MobileRechargeScreen: React.FC = () => {
       setIsProcessing(false);
       // Deduct from wallet
       recordWithdrawal(selectedPlan.amountPaise, `Mobile Recharge: ${selectedOperator} ${mobileNumber}`);
-      Alert.alert(
+      appAlert(
         'Recharge Successful! ⚡',
         `${selectedPlan.operator} recharge of ${formatPaiseToRupees(selectedPlan.amountPaise)} processed for +91 ${mobileNumber}. Operator ref: MOCK-RC-${Date.now()}`
       );

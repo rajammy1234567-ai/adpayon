@@ -1,17 +1,19 @@
 import { OfferSubmission } from './models/OfferSubmission';
 import { RedemptionPolicy } from './models/RedemptionPolicy';
-import { WalletLedgerEntry, WithdrawalRequest } from './models';
+import { NewsArticle, WalletLedgerEntry, WithdrawalRequest } from './models';
 import { Server } from 'node:http';
 import { app } from './app';
 import { env } from './config/env';
 import { logger } from './config/logger';
 import { connectMongo, disconnectMongo } from './db/mongoose';
+import { startNewsFeedScheduler, stopNewsFeedScheduler } from './services/newsFeedSync.service';
 
 let server: Server | null = null;
 
 // Graceful Shutdown
 async function gracefulShutdown(signal: string) {
   logger.info({ signal }, `Received ${signal}. Initiating graceful shutdown...`);
+  stopNewsFeedScheduler();
 
   if (server) {
     server.close(async () => {
@@ -60,7 +62,8 @@ async function startServer(): Promise<void> {
       await connectMongo();
       // Financial idempotency must be enforced before accepting HTTP writes.
       // createIndexes only adds declared indexes; it never drops or resets collections.
-      await Promise.all([OfferSubmission.createIndexes(), RedemptionPolicy.createIndexes(), WalletLedgerEntry.createIndexes(), WithdrawalRequest.createIndexes()]);
+      await Promise.all([OfferSubmission.createIndexes(), RedemptionPolicy.createIndexes(), WalletLedgerEntry.createIndexes(), WithdrawalRequest.createIndexes(), NewsArticle.createIndexes()]);
+      startNewsFeedScheduler();
     } catch (err) {
       logger.fatal({ err }, 'Fatal: MongoDB connection or identity verification failed. Halting server startup.');
       process.exit(1);

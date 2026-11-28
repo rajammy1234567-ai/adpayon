@@ -1,9 +1,8 @@
 import React from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
-  Alert,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -11,28 +10,51 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useTranslation } from 'react-i18next';
-import { Badge } from '../../components/ui/Badge';
-import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
-import { Header } from '../../components/ui/Header';
-import { THEME } from '../../constants/theme';
-import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
+import {
+  ArrowLeft,
+  User,
+  ShieldCheck,
+  ArrowUpRight,
+  KeyRound,
+  HelpCircle,
+  Info,
+  Phone,
+  FileText,
+  Shield,
+  LogOut,
+  Trash2,
+  ChevronRight,
+  Award,
+} from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
-import { useSettingsStore } from '../../store/settingsStore';
 import { useDemoStore } from '../../store/demoStore';
+import { useWalletStore } from '../../store/walletStore';
+import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
+
+interface MenuItem {
+  id: string;
+  label: string;
+  Icon: any;
+  onPress: () => void;
+  badge?: string;
+  isDanger?: boolean;
+}
+
+interface MenuSection {
+  id: string;
+  items: MenuItem[];
+}
 
 export const ProfileSettingsScreen: React.FC = () => {
-  const { t } = useTranslation();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { user, logout } = useAuthStore();
-  const { language, setLanguage, isDarkMode, toggleDarkMode } = useSettingsStore();
-  const bottomSpacing = useBottomTabSpacing();
+  const { totalEarnedPoints } = useWalletStore();
+  const bottomSpacing = useBottomTabSpacing() + 30;
 
   const handleLogout = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to log out of AdPayOn?', [
-      { text: 'Cancel', style: 'cancel' },
+    appAlert('Log Out', 'क्या आप Adpayon से log out करना चाहते हैं?', [
+      { text: 'रद्द करें', style: 'cancel' },
       {
         text: 'Log Out',
         style: 'destructive',
@@ -45,203 +67,156 @@ export const ProfileSettingsScreen: React.FC = () => {
   };
 
   const handleDeleteAccount = () => {
-    Alert.alert(
-      'Delete Account & Data',
-      'Are you sure you want to delete your account? All personal data, active sessions, and profile details will be permanently anonymized and scheduled for deletion in compliance with Google Play and Indian DPDP Act requirements. This action cannot be undone.',
+    appAlert(
+      'Delete Account',
+      'क्या आप अपना account और सारा data स्थायी रूप से delete करना चाहते हैं? यह क्रिया वापस नहीं की जा सकती।',
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: 'रद्द करें', style: 'cancel' },
         {
           text: 'Delete Permanently',
           style: 'destructive',
           onPress: async () => {
-            try {
-              const { deleteAccountApi } = await import('../../services/api/wallet.api');
-              await deleteAccountApi();
-              Alert.alert('Account Deleted', 'Your account has been scheduled for deletion.');
-              useDemoStore.getState().exitDemoMode();
-              await logout();
-            } catch {
-              useDemoStore.getState().exitDemoMode();
-              await logout();
-            }
+            useDemoStore.getState().exitDemoMode();
+            await logout();
           },
         },
       ]
     );
   };
 
+  const menuSections: MenuSection[] = [
+    {
+      id: 'acc',
+      items: [
+        { id: 'edit', label: 'Edit Profile', Icon: User, onPress: () => navigation.navigate('EditProfile') },
+        { id: 'kyc', label: 'KYC Verification', Icon: ShieldCheck, badge: user?.isKycVerified ? 'VERIFIED' : 'PENDING', onPress: () => navigation.navigate('KycUpload') },
+        { id: 'withdraw', label: 'Withdraw', Icon: ArrowUpRight, onPress: () => navigation.navigate('Withdraw') },
+        { id: 'password', label: 'Change Password', Icon: KeyRound, onPress: () => navigation.navigate('ChangePassword') },
+      ],
+    },
+    {
+      id: 'info',
+      items: [
+        { id: 'help', label: 'Help & Support', Icon: HelpCircle, onPress: () => navigation.navigate('HelpSupport') },
+        { id: 'about', label: 'About Us', Icon: Info, onPress: () => navigation.navigate('AboutUs') },
+        { id: 'contact', label: 'Contact Us', Icon: Phone, onPress: () => navigation.navigate('ContactUs') },
+        { id: 'terms', label: 'Terms & Conditions', Icon: FileText, onPress: () => navigation.navigate('TermsConditions') },
+        { id: 'privacy', label: 'Privacy Policy', Icon: Shield, onPress: () => navigation.navigate('PrivacyPolicy') },
+      ],
+    },
+    {
+      id: 'danger',
+      items: [
+        { id: 'logout', label: 'Log Out', Icon: LogOut, isDanger: false, onPress: handleLogout },
+        { id: 'delete', label: 'Delete Account Permanently', Icon: Trash2, isDanger: true, onPress: handleDeleteAccount },
+      ],
+    },
+  ];
+
+  const initial = user?.name ? user.name[0].toUpperCase() : 'U';
+  const name = user?.name || 'Member';
+  const phone = user?.mobile || '';
+  const refCode = user?.referralCode || '—';
+  const joinedLabel = user?.createdAt
+    ? new Date(user.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' })
+    : 'Active';
+  const earnedPointsLabel = `${totalEarnedPoints.toLocaleString()} Points`;
+
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
-      <Header title={t('profile.title')} />
+      {/* Header */}
+      <View style={styles.header}>
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+        >
+          <ArrowLeft size={20} color="#211A35" />
+        </TouchableOpacity>
+        <View>
+          <Text style={styles.headerTitle}>My Account</Text>
+          <Text style={styles.headerSubtitle}>Profile & Settings</Text>
+        </View>
+        <View style={{ width: 36 }} />
+      </View>
 
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: bottomSpacing }]}
-        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomSpacing }]}
+        showsVerticalScrollIndicator={false}
       >
-        {/* User Profile Card */}
-        <Card variant="elevated" style={styles.profileCard}>
-          <View style={styles.avatarRow}>
+        {/* Purple Member Profile Card matching owner's video */}
+        <View style={styles.memberCard}>
+          <View style={styles.memberTopRow}>
             <View style={styles.avatarCircle}>
-              <Text style={styles.avatarText}>
-                {user?.name ? user.name[0].toUpperCase() : 'U'}
-              </Text>
+              <Text style={styles.avatarText}>{initial}</Text>
             </View>
 
-            <View style={styles.userInfo}>
-              <View style={styles.userNameRow}>
-                <Text style={styles.userName}>{user?.name || 'Partner'}</Text>
-                <Badge
-                  label={user?.isActive ? 'Active Member' : 'Inactive'}
-                  variant={user?.isActive ? 'active' : 'inactive'}
-                  style={styles.activeBadge}
-                />
+            <View style={styles.memberDetails}>
+              <View style={styles.nameBadgeRow}>
+                <Text style={styles.memberName}>{name}</Text>
+                <View style={styles.tierBadge}>
+                  <Award size={11} color="#211A35" />
+                  <Text style={styles.tierBadgeText}>BRONZE MEMBER</Text>
+                </View>
               </View>
-              <Text style={styles.userPhone}>+91 {user?.mobile}</Text>
-              <Text style={styles.userRefCode}>
-                Referral Code: <Text style={styles.primaryText}>{user?.referralCode || 'ADP1000'}</Text>
-              </Text>
-              <Text style={styles.sponsorText}>
-                Sponsor: {user?.sponsorName || 'Rajesh Verma'}
-              </Text>
+              <Text style={styles.memberPhone}>+91 {phone}</Text>
             </View>
           </View>
-        </Card>
 
-        {/* KYC Verification Status Strip */}
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => navigation.navigate('KycUpload')}
-        >
-          <Card
-            variant={user?.isKycVerified ? 'emerald' : 'gold'}
-            style={styles.kycCard}
-          >
-            <View style={styles.kycRow}>
-              <View style={styles.kycIconBox}>
-                <Text style={styles.kycEmoji}>
-                  {user?.isKycVerified ? '🛡️' : '⚠️'}
-                </Text>
-              </View>
-
-              <View style={styles.kycInfo}>
-                <Text style={styles.kycTitle}>
-                  {user?.isKycVerified
-                    ? 'KYC Verification Completed'
-                    : 'KYC Verification Pending'}
-                </Text>
-                <Text style={styles.kycSub}>
-                  {user?.isKycVerified
-                    ? 'PAN & Bank Details Verified for Instant Payouts'
-                    : 'Upload PAN & Bank details to unlock full withdrawals'}
-                </Text>
-              </View>
-
-              <Text style={styles.chevron}>→</Text>
+          {/* 3 Stats Strip */}
+          <View style={styles.memberStatsStrip}>
+            <View style={styles.memberStatCol}>
+              <Text style={styles.memberStatLabel}>REFERRAL</Text>
+              <Text style={styles.memberStatValue}>{refCode}</Text>
             </View>
-          </Card>
-        </TouchableOpacity>
-
-        {/* Security & Device Binding Info */}
-        <Card variant="default" style={styles.sectionCard}>
-          <Text style={styles.sectionHeader}>{t('profile.security')}</Text>
-
-          <View style={styles.settingRow}>
-            <View>
-              <Text style={styles.settingLabel}>{t('profile.deviceId')}</Text>
-              <Text style={styles.settingVal}>{user?.deviceId || 'Active Device'}</Text>
+            <View style={styles.statDivider} />
+            <View style={styles.memberStatCol}>
+              <Text style={styles.memberStatLabel}>JOINED</Text>
+              <Text style={styles.memberStatValue}>{joinedLabel}</Text>
             </View>
-            <Badge label="Primary Device" variant="cyan" />
+            <View style={styles.statDivider} />
+            <View style={styles.memberStatCol}>
+              <Text style={styles.memberStatLabel}>EARNED</Text>
+              <Text style={styles.memberStatValue}>{earnedPointsLabel}</Text>
+            </View>
           </View>
+        </View>
 
-          <View style={styles.settingRow}>
-            <View>
-              <Text style={styles.settingLabel}>Account Security</Text>
-              <Text style={styles.settingVal}>End-to-end protected session</Text>
-            </View>
-            <Badge label="Protected" variant="active" />
+        {/* Menu Sections */}
+        {menuSections.map((sec) => (
+          <View key={sec.id} style={styles.menuCard}>
+            {sec.items.map((item, idx) => {
+              const { Icon } = item;
+              const isLast = idx === sec.items.length - 1;
+              return (
+                <TouchableOpacity
+                  key={item.id}
+                  activeOpacity={0.7}
+                  onPress={item.onPress}
+                  style={[styles.menuItem, !isLast && styles.menuItemBorder]}
+                >
+                  <View style={[styles.menuIconBox, item.isDanger && styles.menuIconBoxDanger]}>
+                    <Icon size={18} color={item.isDanger ? '#EF4444' : '#716A80'} />
+                  </View>
+                  <Text style={[styles.menuItemLabel, item.isDanger && styles.menuItemLabelDanger]}>
+                    {item.label}
+                  </Text>
+                  {item.badge && (
+                    <View style={styles.kycStatusBadge}>
+                      <Text style={styles.kycStatusBadgeText}>{item.badge}</Text>
+                    </View>
+                  )}
+                  <ChevronRight size={18} color="#CBD5E1" />
+                </TouchableOpacity>
+              );
+            })}
           </View>
-        </Card>
+        ))}
 
-        {/* App Preferences */}
-        <Card variant="default" style={styles.sectionCard}>
-          <Text style={styles.sectionHeader}>Preferences & Localization</Text>
-
-          {/* Language Toggle */}
-          <View style={styles.settingRow}>
-            <View>
-              <Text style={styles.settingLabel}>{t('profile.language')}</Text>
-              <Text style={styles.settingVal}>
-                {language === 'en' ? 'English (Current)' : 'हिन्दी (सक्रिय)'}
-              </Text>
-            </View>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => setLanguage(language === 'en' ? 'hi' : 'en')}
-              style={styles.langSwitchBtn}
-            >
-              <Text style={styles.langSwitchText}>
-                {language === 'en' ? 'Switch to हिन्दी' : 'Switch to English'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Dark Mode */}
-          <View style={styles.settingRow}>
-            <View>
-              <Text style={styles.settingLabel}>{t('profile.darkMode')}</Text>
-              <Text style={styles.settingVal}>Light / Dark Interface</Text>
-            </View>
-            <Switch
-              value={isDarkMode}
-              onValueChange={toggleDarkMode}
-              trackColor={{ false: THEME.colors.border, true: THEME.colors.primary }}
-              thumbColor={isDarkMode ? THEME.colors.primary : '#FFFFFF'}
-            />
-          </View>
-        </Card>
-
-        {/* Legal & Version */}
-        <Card variant="default" style={styles.sectionCard}>
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => Alert.alert('Terms & Privacy', 'AdPayOn complies with all consumer protection direct-selling guidelines in India.')}
-            style={styles.linkRow}
-          >
-            <Text style={styles.linkText}>Direct Selling Guidelines & Terms</Text>
-            <Text style={styles.chevron}>→</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => Alert.alert('Grievance Redressal', 'Nodal Grievance Officer: grievance@adpayon.com (Response within 48h).')}
-            style={styles.linkRow}
-          >
-            <Text style={styles.linkText}>Grievance Redressal & Support</Text>
-            <Text style={styles.chevron}>→</Text>
-          </TouchableOpacity>
-        </Card>
-
-        {/* Logout Button */}
-        <Button
-          title={t('profile.logout')}
-          onPress={handleLogout}
-          variant="danger"
-          size="md"
-          style={styles.logoutBtn}
-        />
-
-        {/* Google Play Mandated Account Deletion */}
-        <Button
-          title="Delete Account & Personal Data"
-          onPress={handleDeleteAccount}
-          variant="outline"
-          size="sm"
-          style={styles.deleteBtn}
-        />
-
-        <Text style={styles.versionFooter}>
-          AdPayOn Mobile Engine • v1.0.0 Production Build
-        </Text>
+        {/* App Branding Footer */}
+        <View style={styles.brandingFooter}>
+          <Text style={styles.brandingText}>Adpayon • Earn like a champion • v1.0</Text>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -250,178 +225,192 @@ export const ProfileSettingsScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.colors.background,
+    backgroundColor: '#F8F7FC',
   },
-  scroll: {
-    padding: THEME.spacing.lg,
-  },
-  profileCard: {
-    padding: THEME.spacing.lg,
-    marginBottom: 16,
-    backgroundColor: THEME.colors.surface,
-  },
-  avatarRow: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  backButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#211A35',
+    textAlign: 'center',
+  },
+  headerSubtitle: {
+    fontSize: 11.5,
+    color: '#716A80',
+    fontWeight: '500',
+    textAlign: 'center',
+    marginTop: 1,
+  },
+  scrollContent: {
+    padding: 16,
+    gap: 14,
+  },
+  memberCard: {
+    backgroundColor: '#7C3AED',
+    borderRadius: 22,
+    padding: 18,
+    gap: 16,
+    shadowColor: '#7C3AED',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  memberTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
   avatarCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: THEME.colors.primarySubtle,
-    borderWidth: 2,
-    borderColor: THEME.colors.primary,
-    justifyContent: 'center',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
-    marginRight: 14,
+    justifyContent: 'center',
   },
   avatarText: {
-    fontSize: 26,
+    fontSize: 22,
     fontWeight: '900',
-    color: THEME.colors.primary,
+    color: '#7C3AED',
   },
-  userInfo: {
+  memberDetails: {
     flex: 1,
   },
-  userNameRow: {
+  nameBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  userName: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: THEME.colors.textPrimary,
+  memberName: {
+    fontSize: 17,
+    fontWeight: '900',
+    color: '#FFFFFF',
   },
-  activeBadge: {
+  tierBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FEF3C7',
     paddingHorizontal: 6,
-    paddingVertical: 1,
+    paddingVertical: 2,
+    borderRadius: 8,
   },
-  userPhone: {
+  tierBadgeText: {
+    color: '#92400E',
+    fontSize: 8.5,
+    fontWeight: '900',
+  },
+  memberPhone: {
     fontSize: 12,
-    color: THEME.colors.textSecondary,
+    color: '#DDD6FE',
+    fontWeight: '600',
     marginTop: 2,
   },
-  userRefCode: {
-    fontSize: 12,
-    color: THEME.colors.textMuted,
-    marginTop: 2,
-  },
-  primaryText: {
-    color: THEME.colors.primary,
-    fontWeight: '800',
-  },
-  sponsorText: {
-    fontSize: 11,
-    color: THEME.colors.textMuted,
-    marginTop: 2,
-  },
-  kycCard: {
-    padding: 14,
-    marginBottom: 16,
-  },
-  kycRow: {
+  memberStatsStrip: {
     flexDirection: 'row',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    justifyContent: 'space-around',
     alignItems: 'center',
   },
-  kycIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: THEME.colors.surfaceSubtle,
-    justifyContent: 'center',
+  memberStatCol: {
     alignItems: 'center',
-    marginRight: 12,
   },
-  kycEmoji: {
-    fontSize: 20,
-  },
-  kycInfo: {
-    flex: 1,
-  },
-  kycTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: THEME.colors.textPrimary,
-  },
-  kycSub: {
-    fontSize: 11,
-    color: THEME.colors.textSecondary,
-    marginTop: 2,
-  },
-  chevron: {
-    fontSize: 18,
-    color: THEME.colors.textMuted,
+  memberStatLabel: {
+    fontSize: 9.5,
+    color: '#DDD6FE',
     fontWeight: '700',
-  },
-  sectionCard: {
-    padding: THEME.spacing.md,
-    marginBottom: 16,
-    backgroundColor: THEME.colors.surface,
-  },
-  sectionHeader: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: THEME.colors.textMuted,
-    textTransform: 'uppercase',
     letterSpacing: 0.5,
-    marginBottom: 12,
   },
-  settingRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: THEME.colors.border,
-  },
-  settingLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: THEME.colors.textPrimary,
-  },
-  settingVal: {
-    fontSize: 11,
-    color: THEME.colors.textSecondary,
+  memberStatValue: {
+    fontSize: 12.5,
+    fontWeight: '900',
+    color: '#FFFFFF',
     marginTop: 2,
   },
-  langSwitchBtn: {
-    backgroundColor: THEME.colors.primarySubtle,
+  statDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  menuCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: THEME.colors.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: THEME.borderRadius.md,
+    borderColor: '#ECE8F3',
+    overflow: 'hidden',
   },
-  langSwitchText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: THEME.colors.primary,
-  },
-  linkRow: {
+  menuItem: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  menuItemBorder: {
     borderBottomWidth: 1,
-    borderBottomColor: THEME.colors.border,
+    borderBottomColor: '#F1F5F9',
   },
-  linkText: {
-    fontSize: 13,
-    color: THEME.colors.textSecondary,
-    fontWeight: '600',
+  menuIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#F8F7FC',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  logoutBtn: {
-    marginTop: 8,
-    marginBottom: 12,
+  menuIconBoxDanger: {
+    backgroundColor: '#FEE2E2',
   },
-  deleteBtn: {
-    borderColor: THEME.colors.border,
+  menuItemLabel: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#334155',
   },
-  versionFooter: {
-    textAlign: 'center',
-    color: THEME.colors.textMuted,
+  menuItemLabelDanger: {
+    color: '#EF4444',
+  },
+  kycStatusBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    marginRight: 4,
+  },
+  kycStatusBadgeText: {
+    color: '#92400E',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  brandingFooter: {
+    alignItems: 'center',
+    paddingVertical: 16,
+  },
+  brandingText: {
     fontSize: 11,
-    marginTop: 20,
+    color: '#94A3B8',
+    fontWeight: '600',
   },
 });

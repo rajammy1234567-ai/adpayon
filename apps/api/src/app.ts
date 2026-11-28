@@ -22,6 +22,8 @@ import { bannerRouter } from './routes/banner.routes';
 import { playEarnRouter } from './routes/playEarn.routes';
 import { videoContentRouter } from './routes/videoContent.routes';
 import { cashbackRouter } from './routes/cashback.routes';
+import { appConfigRouter } from './routes/appConfig.routes';
+import { offer18Router } from './routes/offer18.routes';
 import { notFoundHandler } from './middleware/notFound';
 import { errorHandler } from './middleware/errorHandler';
 
@@ -110,6 +112,8 @@ export function createApp(): Application {
   app.use('/api', playEarnRouter);
   app.use('/api', videoContentRouter);
   app.use('/api', cashbackRouter);
+  app.use('/api', appConfigRouter);
+  app.use('/api', offer18Router);
   app.use('/', privacyRouter);
 
   // 404 Fallback

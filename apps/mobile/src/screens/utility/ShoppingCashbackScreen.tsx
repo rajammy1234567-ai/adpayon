@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Image,
   Linking,
@@ -73,7 +73,7 @@ export const ShoppingCashbackScreen: React.FC = () => {
   };
 
   const handleOpenStore = (store: ShoppingMerchantItem) => {
-    Alert.alert(
+    appAlert(
       `Redirecting to ${store.name}`,
       `Affiliate session will be opened in your browser. Complete your purchase normally, then return here and tap "Claim Cashback" with your order invoice.\n\nNote: Simply clicking this link does not create earnings. Verification requires an approved invoice.`,
       [
@@ -103,16 +103,16 @@ export const ShoppingCashbackScreen: React.FC = () => {
   const handleSubmitClaim = async () => {
     if (!selectedMerchant) return;
     if (!orderId.trim()) {
-      Alert.alert('Required', 'Please enter your order ID or invoice number.');
+      appAlert('Required', 'Please enter your order ID or invoice number.');
       return;
     }
     const amt = parseFloat(orderAmount);
     if (isNaN(amt) || amt <= 0) {
-      Alert.alert('Required', 'Please enter a valid positive order amount.');
+      appAlert('Required', 'Please enter a valid positive order amount.');
       return;
     }
     if (!uploadedFileId && !uploadedUrl) {
-      Alert.alert('Required', 'Please upload a screenshot of your purchase invoice or receipt.');
+      appAlert('Required', 'Please upload a screenshot of your purchase invoice or receipt.');
       return;
     }
 
@@ -132,13 +132,13 @@ export const ShoppingCashbackScreen: React.FC = () => {
       });
 
       setClaimModalVisible(false);
-      Alert.alert(
+      appAlert(
         'Claim Submitted! 🛍️',
         'Your invoice has been submitted for admin verification. Points will be credited once the purchase is confirmed.'
       );
       setActiveTab('MY_CLAIMS');
     } catch (err: any) {
-      Alert.alert('Submission Failed', err.message || 'Could not submit claim.');
+      appAlert('Submission Failed', err.message || 'Could not submit claim.');
     } finally {
       setSubmittingClaim(false);
     }

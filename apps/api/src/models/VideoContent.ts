@@ -27,7 +27,7 @@ const videoContentSchema = new Schema<IVideoContent>(
     },
     thumbnailUrl: {
       type: String,
-      required: [true, 'Thumbnail URL is required'],
+      default: '',
       trim: true,
     },
     videoUrl: {

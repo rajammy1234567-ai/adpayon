@@ -885,3 +885,64 @@ export async function startClientDemoReview(req: Request, res: Response): Promis
     },
   });
 }
+
+/**
+ * PATCH /api/users/profile
+ * Updates authenticated user's profile fields (name, email, state, city).
+ */
+export async function updateProfile(req: AuthenticatedRequest, res: Response): Promise<void> {
+  const schema = z.object({
+    name: z.string().trim().min(2).max(100).optional(),
+    email: z.string().trim().email().max(150).optional().or(z.literal('')),
+    state: z.string().trim().max(100).optional(),
+    city: z.string().trim().max(100).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { message: parsed.error.issues[0]?.message || 'Invalid profile update payload.' },
+    });
+    return;
+  }
+
+  try {
+    const user = await User.findById(req.user!._id);
+    if (!user) {
+      res.status(404).json({ success: false, error: { message: 'User not found.' } });
+      return;
+    }
+
+    if (parsed.data.name) user.name = parsed.data.name;
+    if (parsed.data.email !== undefined && parsed.data.email !== '') {
+      user.email = parsed.data.email.toLowerCase();
+    }
+    if (parsed.data.state !== undefined || parsed.data.city !== undefined) {
+      user.metadata = {
+        ...(user.metadata || {}),
+        ...(parsed.data.state !== undefined ? { state: parsed.data.state } : {}),
+        ...(parsed.data.city !== undefined ? { city: parsed.data.city } : {}),
+      };
+    }
+
+    await user.save();
+
+    res.json({
+      success: true,
+      data: {
+        user: {
+          id: user._id.toString(),
+          name: user.name,
+          mobile: user.mobile,
+          email: user.email,
+          role: user.role,
+          status: user.status,
+          referralCode: user.referralCode,
+          metadata: user.metadata,
+        },
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: { message: err.message || 'Failed to update profile.' } });
+  }
+}

@@ -11,6 +11,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { THEME } from '../../constants/theme';
+import { GlassDialog } from './Glass';
 
 interface ModalProps {
   visible: boolean;
@@ -39,20 +40,22 @@ export const Modal: React.FC<ModalProps> = ({
         style={styles.keyboardAvoid}
       >
         <Pressable style={styles.overlay} onPress={onClose}>
-          <Pressable style={[styles.modalCard, contentStyle]} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.header}>
-              {title ? <Text style={styles.title}>{title}</Text> : <View />}
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={onClose}
-                style={styles.closeBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Close dialog"
-              >
-                <Text style={styles.closeText}>✕</Text>
-              </TouchableOpacity>
-            </View>
-            {children}
+          <Pressable onPress={(e) => e.stopPropagation()} style={{ width: '100%', alignItems: 'center' }}>
+            <GlassDialog style={contentStyle}>
+              <View style={styles.header}>
+                {title ? <Text style={styles.title}>{title}</Text> : <View />}
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={onClose}
+                  style={styles.closeBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close dialog"
+                >
+                  <Text style={styles.closeText}>✕</Text>
+                </TouchableOpacity>
+              </View>
+              {children}
+            </GlassDialog>
           </Pressable>
         </Pressable>
       </KeyboardAvoidingView>
@@ -75,15 +78,18 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     backgroundColor: THEME.colors.surface,
-    borderRadius: THEME.borderRadius.xl,
+    borderRadius: 24,
     padding: THEME.spacing.xl,
     borderWidth: 1,
+    borderTopColor: '#FFFFFF',
     borderColor: THEME.colors.border,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.15,
+    borderBottomWidth: 4,
+    borderBottomColor: '#D4CCE6',
+    shadowColor: '#211A35',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.2,
     shadowRadius: 24,
-    elevation: 10,
+    elevation: 12,
   },
   header: {
     flexDirection: 'row',

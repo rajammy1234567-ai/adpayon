@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
-  Alert,
   FlatList,
 
   StyleSheet,
@@ -82,7 +82,7 @@ export const QuizLeaderboardScreen: React.FC = () => {
       // Credit quiz reward
       const finalScore = score + (selectedOption === currentQ.correctIndex ? 100 : 0);
       claimReward(1000, 'ENGAGEMENT', `Daily Quiz Participation: Score ${finalScore} pts`);
-      Alert.alert(
+      appAlert(
         'Quiz Completed! 🎓',
         `Final Score: ${finalScore} / 300 pts! ₹10.00 (1,000 paise) prize credited to wallet.`
       );
@@ -509,13 +509,13 @@ const styles = StyleSheet.create({
     color: THEME.colors.textMuted,
   },
   rankGold: {
-    color: '#F59E0B',
+    color: '#FACC15',
   },
   rankSilver: {
-    color: '#E2E8F0',
+    color: '#ECE8F3',
   },
   rankBronze: {
-    color: '#B45309',
+    color: '#211A35',
   },
   leaderboardInfo: {
     flex: 1,

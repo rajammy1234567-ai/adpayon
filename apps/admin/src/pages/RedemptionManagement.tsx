@@ -21,6 +21,64 @@ export const RedemptionManagement: React.FC = () => {
   const [reference, setReference] = useState('');
   const [paidConfirmed, setPaidConfirmed] = useState(false);
 
+  // App, Attendance & Support Settings
+  const [attendanceRewardsStr, setAttendanceRewardsStr] = useState('5,10,15,20,25,30,50');
+  const [minWithdrawalCoins, setMinWithdrawalCoins] = useState(5000);
+  const [supportWhatsapp, setSupportWhatsapp] = useState('+91 9546252445');
+  const [supportEmail, setSupportEmail] = useState('support@adpayon.com');
+  const [supportBusinessEmail, setSupportBusinessEmail] = useState('business@adpayon.com');
+  const [supportTimings, setSupportTimings] = useState('10:00 AM - 7:00 PM (सोमवार - शनिवार)');
+  const [supportAddress, setSupportAddress] = useState('Adpayon Digital Private Limited, India');
+  const [configSaving, setConfigSaving] = useState(false);
+
+  const loadAppConfig = useCallback(async () => {
+    try {
+      const r = await api.getAppConfig();
+      if (r.data) {
+        if (Array.isArray(r.data.attendanceRewards)) setAttendanceRewardsStr(r.data.attendanceRewards.join(','));
+        if (r.data.minWithdrawalCoins) setMinWithdrawalCoins(r.data.minWithdrawalCoins);
+        if (r.data.supportDetails) {
+          setSupportWhatsapp(r.data.supportDetails.whatsappNumber || '');
+          setSupportEmail(r.data.supportDetails.email || '');
+          setSupportBusinessEmail(r.data.supportDetails.businessEmail || '');
+          setSupportTimings(r.data.supportDetails.timings || '');
+          setSupportAddress(r.data.supportDetails.officeAddress || '');
+        }
+      }
+    } catch {
+      // Ignored
+    }
+  }, []);
+
+  const saveAppConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setConfigSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const rewards = attendanceRewardsStr.split(',').map((s) => parseInt(s.trim(), 10));
+      if (rewards.length !== 7 || rewards.some((n) => !Number.isInteger(n) || n < 0)) {
+        throw new Error('Attendance rewards must be exactly 7 comma-separated integers (D1 to D7).');
+      }
+      await api.updateAppConfig({
+        attendanceRewards: rewards,
+        minWithdrawalCoins: Number(minWithdrawalCoins),
+        supportDetails: {
+          whatsappNumber: supportWhatsapp,
+          email: supportEmail,
+          businessEmail: supportBusinessEmail,
+          timings: supportTimings,
+          officeAddress: supportAddress,
+        },
+      });
+      setMessage('Attendance rewards, payout threshold & support details saved.');
+    } catch (err: any) {
+      setError(err.message || 'Failed to save app config.');
+    } finally {
+      setConfigSaving(false);
+    }
+  };
+
   const loadPolicy = useCallback(async () => {
     try {
       const r = await api.getRedemptionPolicy();
@@ -42,10 +100,10 @@ export const RedemptionManagement: React.FC = () => {
   useEffect(() => {
     setLoading(true);
     setError('');
-    Promise.all([loadPolicy(), loadQueue()])
+    Promise.all([loadPolicy(), loadQueue(), loadAppConfig()])
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [loadPolicy, loadQueue]);
+  }, [loadPolicy, loadQueue, loadAppConfig]);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,9 +157,52 @@ export const RedemptionManagement: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold text-white tracking-tight">Redemption & Payout Operations</h1>
         <p className="text-xs text-slate-400 mt-1">
-          1,000 points = USD $1.00 (min 5,000 pts = $5.00). Payments are executed outside this portal and logged here with payment reference / tx hash.
+          Points-only earning active (Points redemption coming soon). Historical withdrawal records are preserved below.
         </p>
       </div>
+
+      {/* App, Attendance Rewards & Support Details Control */}
+      <form onSubmit={saveAppConfig} className="bg-obsidian-900 border border-obsidian-700 rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-bold text-white">Attendance Rewards, Payout Threshold & Support Details</h2>
+            <p className="text-xs text-slate-400">Changes reflect immediately in Mobile Home Attendance, Withdraw & Help/Contact screens.</p>
+          </div>
+          <button type="submit" disabled={configSaving} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white disabled:opacity-50">
+            {configSaving ? 'Saving...' : 'Save App Settings'}
+          </button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="block">
+            <span className="text-xs text-slate-400 block mb-1">7-Day Attendance Coins (D1..D7 comma-separated)</span>
+            <input className={inputClass} value={attendanceRewardsStr} onChange={(e) => setAttendanceRewardsStr(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-400 block mb-1">Minimum Withdrawal Coins (5,000 = ₹50)</span>
+            <input type="number" min={100} className={inputClass} value={minWithdrawalCoins} onChange={(e) => setMinWithdrawalCoins(Number(e.target.value) || 5000)} />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-400 block mb-1">Support WhatsApp Number</span>
+            <input className={inputClass} value={supportWhatsapp} onChange={(e) => setSupportWhatsapp(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-400 block mb-1">Support Email</span>
+            <input className={inputClass} value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-400 block mb-1">Business Email</span>
+            <input className={inputClass} value={supportBusinessEmail} onChange={(e) => setSupportBusinessEmail(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-400 block mb-1">Support Timings</span>
+            <input className={inputClass} value={supportTimings} onChange={(e) => setSupportTimings(e.target.value)} />
+          </label>
+        </div>
+        <label className="block">
+          <span className="text-xs text-slate-400 block mb-1">Registered Office Address</span>
+          <input className={inputClass} value={supportAddress} onChange={(e) => setSupportAddress(e.target.value)} />
+        </label>
+      </form>
 
       {error && <p role="alert" className="p-3 bg-rose-950/40 border border-rose-500/40 rounded-xl text-rose-300 text-xs">{error}</p>}
       {message && <p role="status" className="p-3 bg-emerald-950/40 border border-emerald-500/40 rounded-xl text-emerald-300 text-xs">{message}</p>}

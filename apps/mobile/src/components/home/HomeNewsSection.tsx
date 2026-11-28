@@ -1,38 +1,50 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Image,
   Linking,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, Newspaper, RefreshCw, AlertCircle } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
-import { fetchNewsFeedApi, NewsArticleItem } from '../../services/api/news.api';
+import { RootStackParamList } from '../../navigation/types';
+import { fetchNewsFeedWithMetaApi, NewsArticleItem } from '../../services/api/news.api';
 
 export const HomeNewsSection: React.FC = () => {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const {
-    data: articles = [],
+    data,
     isLoading,
     isError,
     refetch,
     isRefetching,
   } = useQuery({
-    queryKey: ['newsFeed'],
-    queryFn: fetchNewsFeedApi,
+    queryKey: ['newsFeedWithMeta'],
+    queryFn: fetchNewsFeedWithMetaApi,
     staleTime: 1000 * 60 * 10, // 10 minutes
   });
+  const articles = data?.articles ?? [];
+  const meta = data?.meta ?? null;
 
-  const handleOpenLink = async (url: string) => {
+  const handleOpenReader = (item: NewsArticleItem) => {
+    navigation.navigate('ArticleReadTask', { taskId: item.id });
+  };
+
+  const handleOpenExternalLink = async (url: string) => {
+    if (!/^https?:\/\//i.test(url)) return;
     try {
       const supported = await Linking.canOpenURL(url);
       if (supported) {
         await Linking.openURL(url);
       }
     } catch {
-      // Graceful fallback if URL cannot be opened
+      // Graceful fallback
     }
   };
 
@@ -78,10 +90,12 @@ export const HomeNewsSection: React.FC = () => {
         </Pressable>
       </View>
 
-      {/* Notice Pill: Inform users that news reading is informational and does not award points */}
+      {/* Notice Pill */}
       <View style={styles.noticePill}>
         <Text style={styles.noticeText}>
-          ℹ️ Official Updates • Browsing news does not earn task points
+          {meta?.isStale
+            ? '⚠️ Cached news dikh rahi hai (provider abhi unavailable hai)'
+            : '📰 Article reader mein 30s padhne par +10 Points'}
         </Text>
       </View>
 
@@ -130,21 +144,35 @@ export const HomeNewsSection: React.FC = () => {
           {articles.map((item: NewsArticleItem) => (
             <Pressable
               key={item.id}
-              accessibilityRole="link"
+              accessibilityRole="button"
               accessibilityLabel={`${item.title}, Source: ${item.source}`}
-              onPress={() => handleOpenLink(item.url)}
+              onPress={() => handleOpenReader(item)}
               style={({ pressed }) => [
                 styles.articleCard,
                 pressed ? styles.articleCardPressed : null,
               ]}
             >
+              {item.imageUrl && /^https?:\/\//i.test(item.imageUrl) ? (
+                <Image
+                  source={{ uri: item.imageUrl }}
+                  style={{ width: '100%', height: 132, borderRadius: 10, marginBottom: 8, backgroundColor: '#F1EDF9' }}
+                  resizeMode="cover"
+                />
+              ) : null}
               <View style={styles.articleHeader}>
                 <View style={styles.metaRow}>
                   <Text style={styles.sourceText}>{item.source}</Text>
                   <Text style={styles.dotSeparator}>•</Text>
                   <Text style={styles.dateText}>{formatDate(item.publishedAt)}</Text>
                 </View>
-                <ExternalLink size={14} color={THEME.colors.primary} />
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel="Open original article link"
+                  onPress={() => handleOpenExternalLink(item.url)}
+                  hitSlop={8}
+                >
+                  <ExternalLink size={14} color={THEME.colors.primary} />
+                </Pressable>
               </View>
 
               <Text style={styles.articleTitle} numberOfLines={2}>

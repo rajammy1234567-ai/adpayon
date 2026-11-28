@@ -1,16 +1,16 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, Platform } from 'react-native';
 import {
   BottomTabBarProps,
   createBottomTabNavigator,
 } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Home, LayoutGrid, Wallet, Users, Sparkles, User } from 'lucide-react-native';
+import { Home, Gift, Sparkles, Users, Wallet } from 'lucide-react-native';
 import { THEME } from '../constants/theme';
+import { useReduceTransparency } from '../hooks/useReduceTransparency';
 import { DashboardScreen } from '../screens/dashboard/DashboardScreen';
 import { CategoriesScreen } from '../screens/categories/CategoriesScreen';
 import { EarnHubScreen } from '../screens/earn/EarnHubScreen';
-import { ProfileSettingsScreen } from '../screens/profile/ProfileSettingsScreen';
 import { MyTeamScreen } from '../screens/team/MyTeamScreen';
 import { WalletScreen } from '../screens/wallet/WalletScreen';
 import { MainTabParamList } from './types';
@@ -20,6 +20,7 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 interface TabConfig {
   label: string;
   Icon: React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
+  isCenter?: boolean;
 }
 
 const TAB_CONFIG: Record<keyof MainTabParamList, TabConfig> = {
@@ -27,31 +28,29 @@ const TAB_CONFIG: Record<keyof MainTabParamList, TabConfig> = {
     label: 'Home',
     Icon: Home,
   },
-  Categories: {
-    label: 'Task Hub',
-    Icon: LayoutGrid,
+  Offers: {
+    label: 'Offers',
+    Icon: Gift,
+  },
+  Earn: {
+    label: 'Earn',
+    Icon: Sparkles,
+    isCenter: true,
+  },
+  Team: {
+    label: 'Team',
+    Icon: Users,
   },
   Wallet: {
     label: 'Wallet',
     Icon: Wallet,
   },
-  Team: {
-    label: 'My Team',
-    Icon: Users,
-  },
-  Earn: {
-    label: 'Earn Hub',
-    Icon: Sparkles,
-  },
-  Profile: {
-    label: 'Profile',
-    Icon: User,
-  },
 };
 
-const FloatingTabBar: React.FC<BottomTabBarProps> = ({ state, descriptors, navigation }) => {
+const CustomTabBar: React.FC<BottomTabBarProps> = ({ state, descriptors, navigation }) => {
   const insets = useSafeAreaInsets();
-  const bottomOffset = Math.max(insets.bottom, 12) + 8; // Raised by +8dp per layout specification
+  const reduceTransparency = useReduceTransparency();
+  const bottomPadding = Math.max(insets.bottom, 6);
 
   if (typeof window !== 'undefined') {
     (window as any).__tabNavigation = navigation;
@@ -60,19 +59,20 @@ const FloatingTabBar: React.FC<BottomTabBarProps> = ({ state, descriptors, navig
   return (
     <View
       style={[
-        styles.floatingContainer,
+        styles.tabBarWrapper,
         {
-          bottom: bottomOffset,
+          paddingBottom: bottomPadding,
+          backgroundColor: reduceTransparency ? '#FFFFFF' : 'rgba(255, 255, 255, 0.90)',
         },
       ]}
-      pointerEvents="box-none"
     >
-      <View style={styles.tabBar}>
+      <View style={styles.tabBarContainer}>
         {state.routes.map((route, index) => {
           const isFocused = state.index === index;
           const config = TAB_CONFIG[route.name as keyof MainTabParamList];
           const label = config?.label ?? route.name;
           const Icon = config?.Icon ?? Home;
+          const isCenter = config?.isCenter ?? false;
 
           const onPress = () => {
             const event = navigation.emit({
@@ -93,8 +93,32 @@ const FloatingTabBar: React.FC<BottomTabBarProps> = ({ state, descriptors, navig
             });
           };
 
-          const activeColor = '#FFFFFF';
-          const inactiveColor = 'rgba(255, 255, 255, 0.72)';
+          if (isCenter) {
+            return (
+              <Pressable
+                key={route.key}
+                accessibilityRole="button"
+                accessibilityState={isFocused ? { selected: true } : {}}
+                accessibilityLabel={label}
+                onPress={onPress}
+                onLongPress={onLongPress}
+                style={({ pressed }) => [
+                  styles.centerTabButton,
+                  pressed && { transform: [{ scale: 0.94 }] },
+                ]}
+              >
+                <View style={[styles.centerCircle, isFocused ? styles.centerCircleActive : null]}>
+                  <Sparkles size={24} color="#FFFFFF" strokeWidth={2.2} />
+                </View>
+                <Text style={[styles.centerLabel, isFocused && styles.centerLabelActive]}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          }
+
+          const activeColor = THEME.colors.primary;
+          const inactiveColor = '#94A3B8';
 
           return (
             <Pressable
@@ -104,18 +128,16 @@ const FloatingTabBar: React.FC<BottomTabBarProps> = ({ state, descriptors, navig
               accessibilityLabel={label}
               onPress={onPress}
               onLongPress={onLongPress}
-              style={styles.tabButton}
+              style={({ pressed }) => [
+                styles.tabButton,
+                pressed && { transform: [{ scale: 0.94 }] },
+              ]}
             >
-              <View
-                style={[
-                  styles.iconContainer,
-                  isFocused ? styles.iconContainerActive : null,
-                ]}
-              >
+              <View style={styles.iconWrapper}>
                 <Icon
-                  size={20}
+                  size={22}
                   color={isFocused ? activeColor : inactiveColor}
-                  strokeWidth={isFocused ? 2.3 : 1.8}
+                  strokeWidth={isFocused ? 2.4 : 1.8}
                 />
               </View>
               <Text
@@ -138,73 +160,104 @@ const FloatingTabBar: React.FC<BottomTabBarProps> = ({ state, descriptors, navig
 export const AppTabs: React.FC = () => {
   return (
     <Tab.Navigator
-      tabBar={(props) => <FloatingTabBar {...props} />}
+      tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{
         headerShown: false,
       }}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} />
-      <Tab.Screen name="Categories" component={CategoriesScreen} />
-      <Tab.Screen name="Wallet" component={WalletScreen} />
-      <Tab.Screen name="Team" component={MyTeamScreen} />
+      <Tab.Screen name="Offers" component={CategoriesScreen} />
       <Tab.Screen name="Earn" component={EarnHubScreen} />
-      <Tab.Screen name="Profile" component={ProfileSettingsScreen} />
+      <Tab.Screen name="Team" component={MyTeamScreen} />
+      <Tab.Screen name="Wallet" component={WalletScreen} />
     </Tab.Navigator>
   );
 };
 
 const styles = StyleSheet.create({
-  floatingContainer: {
+  tabBarWrapper: {
     position: 'absolute',
-    left: 12,
-    right: 12,
-    alignItems: 'center',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+    borderTopWidth: 1.5,
+    borderTopColor: THEME.glass.borderStrong,
+    shadowColor: '#5B21B6',
+    shadowOffset: { width: 0, height: -5 },
+    shadowOpacity: 0.09,
+    shadowRadius: 16,
+    elevation: 10,
     zIndex: 100,
   },
-  tabBar: {
+  tabBarContainer: {
     flexDirection: 'row',
-    width: '100%',
-    height: 64,
-    backgroundColor: THEME.colors.primary, // Solid red rounded pill
-    borderRadius: 32,
-    borderWidth: 0,
+    height: 58,
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingHorizontal: 4,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 10,
+    paddingHorizontal: 8,
   },
   tabButton: {
     flex: 1,
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 5,
+    paddingVertical: 4,
   },
-  iconContainer: {
-    width: 36,
-    height: 26,
-    borderRadius: 13,
+  iconWrapper: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconContainerActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.22)', // Lighter active-tab highlight on solid red
+    height: 26,
   },
   tabLabel: {
-    fontSize: 9.5,
-    marginTop: 2,
-    letterSpacing: 0,
+    fontSize: 11,
+    marginTop: 3,
+    fontWeight: '500',
   },
   tabLabelActive: {
-    color: '#FFFFFF',
+    color: THEME.colors.primary,
     fontWeight: '700',
   },
   tabLabelInactive: {
-    color: 'rgba(255, 255, 255, 0.75)',
-    fontWeight: '500',
+    color: '#94A3B8',
+  },
+  centerTabButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    top: -12,
+  },
+  centerCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: THEME.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
+    borderBottomWidth: 4,
+    borderBottomColor: '#4C1D95',
+    shadowColor: '#5B21B6',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.38,
+    shadowRadius: 10,
+    elevation: 10,
+  },
+  centerCircleActive: {
+    backgroundColor: '#5B21B6',
+    borderColor: '#FEF9C3',
+    borderBottomColor: '#3B0764',
+    transform: [{ scale: 1.05 }],
+  },
+  centerLabel: {
+    fontSize: 11,
+    marginTop: 2,
+    fontWeight: '600',
+    color: '#94A3B8',
+  },
+  centerLabelActive: {
+    color: THEME.colors.primary,
+    fontWeight: '700',
   },
 });

@@ -25,15 +25,35 @@ export const VideosManagement: React.FC = () => {
 
   // Form
   const [title, setTitle] = useState('');
-  const [thumbnailUrl, setThumbnailUrl] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [category, setCategory] = useState('Learning');
   const [durationSeconds, setDurationSeconds] = useState('60');
+  const [instructionsText, setInstructionsText] = useState('');
   const [rewardPoints, setRewardPoints] = useState('0');
   const [isRewardBearing, setIsRewardBearing] = useState(false);
   const [isPublished, setIsPublished] = useState(true);
   const [displayOrder, setDisplayOrder] = useState('0');
   const [saving, setSaving] = useState(false);
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({});
+
+  const resolveYoutubeThumbnail = (url: string): string => {
+    try {
+      const u = new URL((url || '').trim());
+      const host = u.hostname.replace(/^www\./, '').toLowerCase();
+      let id = '';
+      if (host === 'youtu.be') id = u.pathname.split('/').filter(Boolean)[0] || '';
+      else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+        if (u.pathname === '/watch') id = u.searchParams.get('v') || '';
+        else {
+          const parts = u.pathname.split('/').filter(Boolean);
+          if (parts.length >= 2 && ['shorts', 'embed', 'live', 'v'].includes(parts[0])) id = parts[1];
+        }
+      }
+      return /^[a-zA-Z0-9_-]{11}$/.test(id) ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : '';
+    } catch {
+      return '';
+    }
+  };
 
   const fetchVideos = async () => {
     try {
@@ -54,10 +74,10 @@ export const VideosManagement: React.FC = () => {
   const handleOpenCreate = () => {
     setEditingVideo(null);
     setTitle('');
-    setThumbnailUrl('');
     setVideoUrl('');
     setCategory('Learning');
     setDurationSeconds('60');
+    setInstructionsText('');
     setRewardPoints('0');
     setIsRewardBearing(false);
     setIsPublished(true);
@@ -68,10 +88,10 @@ export const VideosManagement: React.FC = () => {
   const handleOpenEdit = (v: VideoItem) => {
     setEditingVideo(v);
     setTitle(v.title);
-    setThumbnailUrl(v.thumbnailUrl);
     setVideoUrl(v.videoUrl);
     setCategory(v.category);
     setDurationSeconds(v.durationSeconds.toString());
+    setInstructionsText(Array.isArray(v.instructions) ? v.instructions.join('\n') : '');
     setRewardPoints(v.rewardPoints.toString());
     setIsRewardBearing(v.isRewardBearing);
     setIsPublished(v.isPublished);
@@ -83,12 +103,17 @@ export const VideosManagement: React.FC = () => {
     e.preventDefault();
     try {
       setSaving(true);
+      const parsedInstructions = instructionsText
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+
       const payload = {
         title,
-        thumbnailUrl,
         videoUrl,
         category,
         durationSeconds: Number(durationSeconds),
+        instructions: parsedInstructions,
         rewardPoints: Number(rewardPoints),
         isRewardBearing,
         isPublished,
@@ -152,8 +177,20 @@ export const VideosManagement: React.FC = () => {
           {videos.map((v) => (
             <div key={v.id} className="bg-obsidian-900 border border-obsidian-700/60 rounded-xl overflow-hidden shadow-lg flex flex-col justify-between">
               <div>
-                <div className="relative aspect-video bg-obsidian-950">
-                  <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
+                <div className="relative aspect-video bg-obsidian-950 flex items-center justify-center">
+                  {(() => {
+                    const thumb = resolveYoutubeThumbnail(v.videoUrl) || v.thumbnailUrl;
+                    return thumb && !brokenThumbs[v.id] ? (
+                      <img
+                        src={thumb}
+                        alt={v.title}
+                        className="w-full h-full object-cover"
+                        onError={() => setBrokenThumbs((prev) => ({ ...prev, [v.id]: true }))}
+                      />
+                    ) : (
+                      <Video className="w-10 h-10 text-slate-600" />
+                    );
+                  })()}
                   <span className="absolute bottom-2 right-2 bg-black/75 px-1.5 py-0.5 rounded text-[11px] font-mono text-white">
                     {Math.floor(v.durationSeconds / 60)}:{(v.durationSeconds % 60).toString().padStart(2, '0')}
                   </span>
@@ -212,22 +249,22 @@ export const VideosManagement: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Thumbnail URL</label>
-                <input
-                  type="url"
-                  required
-                  value={thumbnailUrl}
-                  onChange={(e) => setThumbnailUrl(e.target.value)}
-                  className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
-                />
-              </div>
-              <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">Video Stream/YouTube URL</label>
                 <input
                   type="url"
                   required
                   value={videoUrl}
                   onChange={(e) => setVideoUrl(e.target.value)}
+                  className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Task Instructions</label>
+                <textarea
+                  rows={3}
+                  value={instructionsText}
+                  onChange={(e) => setInstructionsText(e.target.value)}
+                  placeholder="e.g. Video open karein aur 60 seconds ke baad claim karein&#10;Optional: Aap video ko like, share ya subscribe bhi kar sakte hain"
                   className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
                 />
               </div>
@@ -272,9 +309,6 @@ export const VideosManagement: React.FC = () => {
                     onChange={(e) => setRewardPoints(e.target.value)}
                     className="w-full bg-obsidian-950 border border-obsidian-700 rounded-lg px-3 py-2 text-white text-sm"
                   />
-                  <span className="text-[11px] text-amber-300">
-                    = ${(Number(rewardPoints) / 1000).toFixed(3)} USD
-                  </span>
                 </div>
               )}
 

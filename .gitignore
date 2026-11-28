@@ -41,6 +41,7 @@ build/
 .env.client_staging*
 .env.*
 staging-credentials-handoff*
+sandbox-admin-handoff*
 *.pem
 
 # IDE & OS Files

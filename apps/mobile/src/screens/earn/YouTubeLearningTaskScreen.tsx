@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   AppStateStatus,
   Image,
@@ -95,7 +95,7 @@ export const YouTubeLearningTaskScreen: React.FC = () => {
   } | null>(null);
 
   // AppState & Progress Tracking
-  const [appStateStatus, setAppStateStatus] = useState<AppStateStatus>(AppState.currentState);
+  const [appStateStatus, setAppStateStatus] = useState<AppStateStatus>((AppState.currentState || 'active') as AppStateStatus);
   const [extState, setExtState] = useState<ExternalInteractionState>('NOT_STARTED');
   const extStateRef = useRef<ExternalInteractionState>('NOT_STARTED');
   extStateRef.current = extState;
@@ -103,7 +103,7 @@ export const YouTubeLearningTaskScreen: React.FC = () => {
   const isCompletedRef = useRef<boolean>(false);
   isCompletedRef.current = isCompleted;
   const hasBackgroundedRef = useRef<boolean>(false);
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const appStateRef = useRef<AppStateStatus>((AppState.currentState || 'active') as AppStateStatus);
   const accumulatedRef = useRef(0);
   accumulatedRef.current = accumulatedSeconds;
   const sessionIdRef = useRef<string | null>(null);
@@ -422,7 +422,7 @@ export const YouTubeLearningTaskScreen: React.FC = () => {
         isActionInFlightRef.current = false;
         setExtState('RETURNED_EARLY');
         extStateRef.current = 'RETURNED_EARLY';
-        Alert.alert('Notice', 'Unable to open YouTube player automatically. You can view the lesson details below.');
+        appAlert('Notice', 'Unable to open YouTube player automatically. You can view the lesson details below.');
         return;
       }
 
@@ -446,14 +446,14 @@ export const YouTubeLearningTaskScreen: React.FC = () => {
       currentAttemptIdRef.current = null;
       setExtState('RETURNED_EARLY');
       extStateRef.current = 'RETURNED_EARLY';
-      Alert.alert('Notice', 'Opening YouTube player was interrupted.');
+      appAlert('Notice', 'Opening YouTube player was interrupted.');
     }
   };
 
   // 5. Submit Quiz Answer
   const handleSubmitQuiz = async () => {
     if (selectedOption === null || !session) {
-      Alert.alert('Selection Required', 'Please choose an answer before submitting.');
+      appAlert('Selection Required', 'Please choose an answer before submitting.');
       return;
     }
 
@@ -479,7 +479,7 @@ export const YouTubeLearningTaskScreen: React.FC = () => {
   // 6. Claim Reward Verification
   const handleClaimReward = async () => {
     if (session?.comprehensionQuiz?.question && !quizSuccess) {
-      Alert.alert(
+      appAlert(
         'Quiz Required',
         'Please answer the educational comprehension question correctly before claiming rewards.'
       );
@@ -521,7 +521,7 @@ export const YouTubeLearningTaskScreen: React.FC = () => {
         const remaining = extRes.data?.remainingSeconds ?? Math.max(0, requiredSeconds - accumulatedSeconds);
         setExtState('RETURNED_EARLY');
         extStateRef.current = 'RETURNED_EARLY';
-        Alert.alert(
+        appAlert(
           'Duration Incomplete',
           `Required external engagement duration not yet reached. ${remaining} second(s) remaining.`
         );
@@ -531,7 +531,7 @@ export const YouTubeLearningTaskScreen: React.FC = () => {
       if (extRes && extRes.status === 'NOT_ELIGIBLE') {
         setExtState('RETURNED_EARLY');
         extStateRef.current = 'RETURNED_EARLY';
-        Alert.alert(
+        appAlert(
           'Launch Required',
           'Please tap "Open in YouTube" to launch the external video before claiming rewards.'
         );
@@ -542,7 +542,7 @@ export const YouTubeLearningTaskScreen: React.FC = () => {
       if (!isDurationMet) {
         setExtState('RETURNED_EARLY');
         extStateRef.current = 'RETURNED_EARLY';
-        Alert.alert(
+        appAlert(
           'Session Incomplete',
           `Please participate in the educational session for at least ${requiredSeconds} seconds.`
         );
@@ -567,12 +567,12 @@ export const YouTubeLearningTaskScreen: React.FC = () => {
       } else {
         setExtState('RETURNED_EARLY');
         extStateRef.current = 'RETURNED_EARLY';
-        Alert.alert('Verification Failed', 'Unable to confirm educational task completion.');
+        appAlert('Verification Failed', 'Unable to confirm educational task completion.');
       }
     } catch (err: any) {
       setExtState('RETURNED_EARLY');
       extStateRef.current = 'RETURNED_EARLY';
-      Alert.alert('Verification Error', err.message || 'Reward claim encountered an issue.');
+      appAlert('Verification Error', err.message || 'Reward claim encountered an issue.');
     } finally {
       setIsVerifying(false);
       isActionInFlightRef.current = false;

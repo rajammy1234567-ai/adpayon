@@ -52,8 +52,11 @@ export async function connectMongo(): Promise<Connection | null> {
 
         await mongoose.connect(mongoUri, {
           dbName: env.MONGODB_DB_NAME,
+          family: 4,
           serverSelectionTimeoutMS: SERVER_SELECTION_TIMEOUT_MS,
           connectTimeoutMS: CONNECT_TIMEOUT_MS,
+          socketTimeoutMS: SOCKET_TIMEOUT_MS,
+          maxIdleTimeMS: 30000,
           maxPoolSize: process.env.MONGODB_MAX_POOL_SIZE
             ? parseInt(process.env.MONGODB_MAX_POOL_SIZE, 10)
             : env.NODE_ENV === 'production'

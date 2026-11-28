@@ -618,6 +618,21 @@ class ApiClient {
       method: 'DELETE',
     });
   }
+  public async uploadCampaignMedia(file: File): Promise<{ fileId: string; url: string; mediaType?: 'IMAGE' | 'VIDEO' }> {
+    const formData = new FormData();
+    formData.append('media', file);
+    const token = this.accessToken || localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
+    const res = await fetch(`${API_BASE}/admin/uploads/media`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      throw new ApiError(json?.error?.message || 'Failed to upload image');
+    }
+    return json.data;
+  }
 
   // Play & Earn Activities
   public async getPlayEarnConfigs() {
@@ -679,6 +694,38 @@ class ApiClient {
   }
   public async reviewCashbackClaim(id: string, data: { decision: 'APPROVE' | 'REJECT'; approvedPoints?: number; rejectionReason?: string; adminNotes?: string }) {
     return this.request<{ success: boolean; data: any }>(`/admin/shopping/claims/${id}/review`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // App, Attendance & Support Config
+  public async getAppConfig() {
+    return this.request<{ success: boolean; data: any }>('/admin/config');
+  }
+  public async updateAppConfig(data: {
+    attendanceRewards?: number[];
+    minWithdrawalCoins?: number;
+    supportDetails?: {
+      whatsappNumber: string;
+      email: string;
+      businessEmail: string;
+      timings: string;
+      officeAddress: string;
+    };
+  }) {
+    return this.request<{ success: boolean; data: any }>('/admin/config', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // Offer18 Integration
+  public async fetchOffer18Offers() {
+    return this.request<{ success: boolean; data: any[] }>('/admin/offer18/offers');
+  }
+  public async importOffer18Offer(data: any) {
+    return this.request<{ success: boolean; data: any }>('/admin/offer18/import', {
       method: 'POST',
       body: JSON.stringify(data),
     });

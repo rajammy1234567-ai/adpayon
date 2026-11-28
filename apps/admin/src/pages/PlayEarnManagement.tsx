@@ -114,22 +114,122 @@ export const PlayEarnManagement: React.FC = () => {
               </div>
 
               {c.activityType === 'SPIN_WHEEL' && (
-                <div className="bg-obsidian-950/60 p-3 rounded-lg border border-obsidian-800 text-xs">
-                  <span className="font-semibold text-slate-300 block mb-1">Wheel Segments (Points):</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(c.spinSegments || []).map((seg: number, i: number) => (
-                      <span key={i} className="px-2 py-0.5 bg-obsidian-800 text-amber-300 rounded font-bold">
-                        {seg} pts (${(seg / 1000).toFixed(3)})
-                      </span>
-                    ))}
-                  </div>
+                <div className="bg-obsidian-950/60 p-3 rounded-lg border border-obsidian-800 text-xs space-y-2">
+                  <span className="font-semibold text-slate-300 block">Wheel Segments (comma-separated coins):</span>
+                  <input
+                    type="text"
+                    defaultValue={(c.spinSegments || []).join(',')}
+                    onBlur={(e) => {
+                      const segs = e.target.value.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => Number.isInteger(n) && n >= 0);
+                      if (segs.length > 0) handleUpdate(c.activityType, { spinSegments: segs });
+                    }}
+                    className="w-full bg-obsidian-900 border border-obsidian-700 rounded px-2.5 py-1.5 text-xs text-white"
+                  />
                 </div>
               )}
 
               {c.activityType === 'QUIZ' && (
-                <div className="bg-obsidian-950/60 p-3 rounded-lg border border-obsidian-800 text-xs">
-                  <span className="font-semibold text-slate-300 block mb-1">Questions Configured:</span>
-                  <span className="text-slate-400">{(c.quizQuestions || []).length} active questions in server pool.</span>
+                <div className="bg-obsidian-950/60 p-3 rounded-lg border border-obsidian-800 text-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-300">
+                      Quiz Questions ({(c.quizQuestions || []).length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextQ = [
+                          ...(c.quizQuestions || []),
+                          {
+                            id: `q-${Date.now()}`,
+                            question: 'New Quiz Question?',
+                            options: ['Option A', 'Option B', 'Option C', 'Option D'],
+                            correctOptionIndex: 0,
+                            rewardPoints: 10,
+                          },
+                        ];
+                        handleUpdate(c.activityType, { quizQuestions: nextQ });
+                      }}
+                      className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]"
+                    >
+                      + Add Question
+                    </button>
+                  </div>
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {(c.quizQuestions || []).map((q: any, qIdx: number) => (
+                      <div key={q.id || qIdx} className="p-2.5 rounded bg-obsidian-900 border border-obsidian-800 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <input
+                            type="text"
+                            defaultValue={q.question}
+                            onBlur={(e) => {
+                              const updated = [...(c.quizQuestions || [])];
+                              updated[qIdx] = { ...q, question: e.target.value };
+                              handleUpdate(c.activityType, { quizQuestions: updated });
+                            }}
+                            className="flex-1 bg-obsidian-950 border border-obsidian-700 rounded px-2 py-1 text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = (c.quizQuestions || []).filter((_: any, i: number) => i !== qIdx);
+                              handleUpdate(c.activityType, { quizQuestions: updated });
+                            }}
+                            className="px-2 py-1 rounded bg-rose-600/20 text-rose-400 hover:bg-rose-600/30 text-[10px] font-bold"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {(q.options || []).map((opt: string, oIdx: number) => (
+                            <input
+                              key={oIdx}
+                              type="text"
+                              defaultValue={opt}
+                              onBlur={(e) => {
+                                const updated = [...(c.quizQuestions || [])];
+                                const newOpts = [...(q.options || [])];
+                                newOpts[oIdx] = e.target.value;
+                                updated[qIdx] = { ...q, options: newOpts };
+                                handleUpdate(c.activityType, { quizQuestions: updated });
+                              }}
+                              className="bg-obsidian-950 border border-obsidian-700 rounded px-2 py-1 text-[11px] text-slate-300"
+                            />
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-3 pt-1">
+                          <label className="text-[11px] text-slate-400">
+                            Correct Index (0-3):
+                            <input
+                              type="number"
+                              min={0}
+                              max={3}
+                              defaultValue={q.correctOptionIndex ?? 0}
+                              onBlur={(e) => {
+                                const updated = [...(c.quizQuestions || [])];
+                                updated[qIdx] = { ...q, correctOptionIndex: Number(e.target.value) };
+                                handleUpdate(c.activityType, { quizQuestions: updated });
+                              }}
+                              className="ml-1.5 w-12 bg-obsidian-950 border border-obsidian-700 rounded px-1.5 py-0.5 text-white"
+                            />
+                          </label>
+                          <label className="text-[11px] text-slate-400">
+                            Reward Coins:
+                            <input
+                              type="number"
+                              min={0}
+                              defaultValue={q.rewardPoints ?? 10}
+                              onBlur={(e) => {
+                                const updated = [...(c.quizQuestions || [])];
+                                updated[qIdx] = { ...q, rewardPoints: Number(e.target.value) };
+                                handleUpdate(c.activityType, { quizQuestions: updated });
+                              }}
+                              className="ml-1.5 w-16 bg-obsidian-950 border border-obsidian-700 rounded px-1.5 py-0.5 text-white"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

@@ -93,6 +93,17 @@ const envSchema = z
       .default('false')
       .transform((val) => val === 'true' || val === '1'),
     TERMINAL_OTP_ALLOWLIST_MOBILES: z.string().optional(),
+    OFFER18_ACCOUNT_TYPE: z.enum(['AFFILIATE', 'NETWORK']).default('NETWORK'),
+    OFFER18_API_URL: z.string().url().default('https://api.offer18.com/api/m/offers'),
+    OFFER18_AFFILIATE_ID: z.string().optional(),
+    OFFER18_API_KEY: z.string().optional(),
+    OFFER18_SECRET_KEY: z.string().optional(),
+    OFFER18_MID: z.string().optional(),
+    OFFER18_POSTBACK_SECRET: z.string().optional(),
+    NEWSDATA_API_KEY: z.string().optional(),
+    NEWSDATA_LANGUAGE: z.string().default('hi,en'),
+    NEWSDATA_COUNTRY: z.string().default('in'),
+    NEWSDATA_REFRESH_INTERVAL_MINUTES: z.coerce.number().int().min(5).default(30),
   })
   .superRefine((data, ctx) => {
     if (data.TERMINAL_OTP_ENABLED) {
@@ -110,7 +121,7 @@ const envSchema = z
           message: 'TERMINAL_OTP_ALLOWLIST_MOBILES is required when TERMINAL_OTP_ENABLED is true',
         });
       }
-      if (data.HOST !== '127.0.0.1' && data.HOST !== 'localhost') {
+      if (data.NODE_ENV !== 'sandbox' && data.HOST !== '127.0.0.1' && data.HOST !== 'localhost') {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['HOST'],

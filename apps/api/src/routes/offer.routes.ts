@@ -1,5 +1,5 @@
 import { publicOfferLandingPage } from '../controllers/publicOfferPage.controller';
-import { listOfferSubmissions, reviewOfferSubmission, getOfferActivity } from '../controllers/offerSubmission.controller';
+import { listOfferSubmissions, reviewOfferSubmission, getOfferActivity, retryOfferProofCleanup } from '../controllers/offerSubmission.controller';
 import { Router } from 'express';
 import {
   getOffers,
@@ -33,6 +33,7 @@ router.post('/offers/:id/submit', requireAuth, completeOffer);
 
 router.get('/admin/offer-submissions', requireAdmin, listOfferSubmissions);
 router.post('/admin/offer-submissions/:id/review', requireAdmin, reviewOfferSubmission);
+router.post('/admin/offer-submissions/:id/cleanup-proof', requireAdmin, retryOfferProofCleanup);
 
 // Protected Admin endpoints
 router.get('/admin/offers', requireAdmin, getAdminOffers);

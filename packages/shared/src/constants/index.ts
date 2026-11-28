@@ -50,6 +50,28 @@ export function pointsToRupees(points: number): number {
 }
 
 /**
+ * Approved Coins Accounting Specification:
+ * 1,000 Coins = ₹10.00 INR (100 Coins = ₹1.00, 1 Coin = 1 Paise)
+ * Minimum withdrawal = ₹50.00 (5,000 Coins = 5,000 Paise)
+ */
+export const COINS_TO_PAISE_RATIO = 1;
+export const COINS_PER_RUPEE = 100;
+export const MIN_WITHDRAWAL_COINS = 5000;
+export const MIN_WITHDRAWAL_PAISE = 5000;
+
+export function coinsToPaise(coins: number): number {
+  return Math.round((coins || 0) * COINS_TO_PAISE_RATIO);
+}
+
+export function paiseToCoins(paise: number): number {
+  return Math.floor((paise || 0) / COINS_TO_PAISE_RATIO);
+}
+
+export function coinsToRupees(coins: number): number {
+  return ((coins || 0) * COINS_TO_PAISE_RATIO) / 100;
+}
+
+/**
  * Authoritative Point Conversion Specification:
  * 1,000 Points = USD $1.00
  * 1 Point = USD $0.001

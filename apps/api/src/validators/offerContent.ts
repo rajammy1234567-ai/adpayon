@@ -48,6 +48,19 @@ const offerCompletionConditionsSchema = z.object({
 
 export const createOfferSchema = z.object({
   content: offerContentSchema.optional(),
+  verificationMode: z.enum(['MANUAL_PROOF', 'OFFER18_TRACKED']).default('MANUAL_PROOF'),
+  offer18: z
+    .object({
+      offerId: z.string().trim().max(100).optional(),
+      campaignId: z.string().trim().max(100).optional(),
+      trackingUrlTemplate: httpUrl.optional().or(z.literal('')),
+      clickParamName: z.string().trim().max(50).default('aff_click_id'),
+      expectedEvent: z.string().trim().max(50).optional(),
+      advertiserPayout: z.coerce.number().optional(),
+      advertiserCurrency: z.string().trim().max(10).optional(),
+      status: z.string().trim().max(50).optional(),
+    })
+    .optional(),
   title: z.string().trim().min(2).max(200),
   slug: z.string().trim().max(200).optional(),
   categoryId: z.string().trim().refine((val) => Types.ObjectId.isValid(val), 'Invalid Category ID'),

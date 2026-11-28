@@ -6,11 +6,15 @@ import {
   OfferFaq,
   OfferCompletionConditions,
   OfferActionType,
+  OfferVerificationMode,
+  Offer18Config,
 } from '@adpayon/shared';
 
 export interface IOffer extends Document {
   _id: Types.ObjectId;
   content?: OfferContent;
+  verificationMode: OfferVerificationMode;
+  offer18?: Offer18Config;
   title: string;
   slug: string;
   categoryId: Types.ObjectId;
@@ -167,6 +171,29 @@ const offerSchema = new Schema<IOffer>(
     completionConditions: {
       type: offerCompletionConditionsSchema,
       required: true,
+    },
+    verificationMode: {
+      type: String,
+      enum: ['MANUAL_PROOF', 'OFFER18_TRACKED'],
+      default: 'MANUAL_PROOF',
+      index: true,
+    },
+    offer18: {
+      type: new Schema(
+        {
+          offerId: { type: String, trim: true },
+          campaignId: { type: String, trim: true },
+          trackingUrlTemplate: { type: String, trim: true },
+          clickParamName: { type: String, trim: true, default: 'aff_click_id' },
+          expectedEvent: { type: String, trim: true, lowercase: true },
+          advertiserPayout: { type: Number },
+          advertiserCurrency: { type: String, trim: true, default: 'INR' },
+          status: { type: String, trim: true },
+          importedAt: { type: Date },
+        },
+        { _id: false }
+      ),
+      default: undefined,
     },
     completionsCount: {
       type: Number,

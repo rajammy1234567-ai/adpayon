@@ -28,7 +28,7 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
   const { mobile, mode, testOtp } = route.params;
   const isProduction = process.env.EXPO_PUBLIC_APP_ENV === 'production';
   const { setAuthSession } = useAuthStore();
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   const [otp, setOtp] = useState('');
   const [currentTestOtp, setCurrentTestOtp] = useState<string | undefined>(

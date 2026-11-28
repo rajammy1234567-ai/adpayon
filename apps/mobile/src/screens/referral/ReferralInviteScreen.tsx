@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
+import { showAppToast } from '../../utils/feedback';
 import {
-  Alert,
 
   ScrollView,
   Share,
@@ -28,7 +28,7 @@ export const ReferralInviteScreen: React.FC = () => {
   const handleCopy = () => {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-    Alert.alert('Copied!', `Referral Link copied: ${referralLink}`);
+    showAppToast(`Referral Link copied: ${referralLink}`, 'success');
   };
 
   const handleShare = async () => {

@@ -289,8 +289,23 @@ export interface OfferCompletionConditions {
   completionCodeRequired?: boolean;
 }
 
+export type OfferVerificationMode = 'MANUAL_PROOF' | 'OFFER18_TRACKED';
+
+export interface Offer18Config {
+  offerId?: string;
+  campaignId?: string;
+  trackingUrlTemplate?: string;
+  clickParamName?: string;
+  advertiserPayout?: number;
+  advertiserCurrency?: string;
+  status?: string;
+  importedAt?: string;
+}
+
 export interface Offer {
   content?: OfferContent;
+  verificationMode?: OfferVerificationMode;
+  offer18?: Offer18Config;
   personalStats?: { earningsPaise: number; totalLeads: number; totalSales: number };
   submission?: { id: string; status: string; reviewNotes?: string };
   id: string;

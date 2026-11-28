@@ -1,6 +1,6 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type PlayEarnActivityType = 'SPIN_WHEEL' | 'SCRATCH_CARD' | 'NUMBER_PUZZLE' | 'QUIZ';
+export type PlayEarnActivityType = 'SPIN_WHEEL' | 'SCRATCH_CARD' | 'NUMBER_PUZZLE' | 'QUIZ' | 'GAME_ZONE';
 
 export interface IPlayEarnAttempt extends Document {
   _id: Types.ObjectId;
@@ -10,7 +10,7 @@ export interface IPlayEarnAttempt extends Document {
   attemptNumber: number;
   pointsAwarded: number;
   usdValue: number;
-  status: 'COMPLETED' | 'PENDING_REVIEW' | 'REJECTED';
+  status: 'IN_PROGRESS' | 'COMPLETED' | 'PENDING_REVIEW' | 'REJECTED';
   metadata?: Record<string, any>;
   createdAt: Date;
   updatedAt: Date;
@@ -26,7 +26,7 @@ const playEarnAttemptSchema = new Schema<IPlayEarnAttempt>(
     },
     activityType: {
       type: String,
-      enum: ['SPIN_WHEEL', 'SCRATCH_CARD', 'NUMBER_PUZZLE', 'QUIZ'],
+      enum: ['SPIN_WHEEL', 'SCRATCH_CARD', 'NUMBER_PUZZLE', 'QUIZ', 'GAME_ZONE'],
       required: [true, 'Activity type is required'],
       index: true,
     },
@@ -57,7 +57,7 @@ const playEarnAttemptSchema = new Schema<IPlayEarnAttempt>(
     },
     status: {
       type: String,
-      enum: ['COMPLETED', 'PENDING_REVIEW', 'REJECTED'],
+      enum: ['IN_PROGRESS', 'COMPLETED', 'PENDING_REVIEW', 'REJECTED'],
       default: 'COMPLETED',
       index: true,
     },
@@ -111,7 +111,7 @@ const playEarnConfigSchema = new Schema<IPlayEarnConfig>(
   {
     activityType: {
       type: String,
-      enum: ['SPIN_WHEEL', 'SCRATCH_CARD', 'NUMBER_PUZZLE', 'QUIZ'],
+      enum: ['SPIN_WHEEL', 'SCRATCH_CARD', 'NUMBER_PUZZLE', 'QUIZ', 'GAME_ZONE'],
       required: true,
       unique: true,
     },

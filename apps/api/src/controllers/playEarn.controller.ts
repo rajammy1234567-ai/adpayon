@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { PlayEarnConfig, PlayEarnAttempt, PlayEarnActivityType } from '../models/PlayEarn';
 import { WalletLedgerEntry } from '../models/WalletLedgerEntry';
-import { pointsToUsd, pointsToPaise } from '@adpayon/shared';
+import { pointsToUsd, pointsToPaise, coinsToPaise } from '@adpayon/shared';
 import mongoose from 'mongoose';
 
 function getTodayString(): string {
@@ -51,28 +51,105 @@ const DEFAULT_CONFIGS: Record<PlayEarnActivityType, {
     quizQuestions: [
       {
         id: 'q1',
-        question: 'What is the points to USD conversion rate on AdPayOn?',
-        options: ['100 pts = $1', '500 pts = $1', '1,000 pts = $1', '10,000 pts = $1'],
+        question: '1,000 Coins कितने रुपये के बराबर हैं?',
+        options: ['₹1', '₹5', '₹10', '₹100'],
         correctOptionIndex: 2,
         rewardPoints: 10,
       },
       {
         id: 'q2',
-        question: 'What is the minimum withdrawal threshold on AdPayOn?',
-        options: ['1,000 pts ($1.00)', '2,500 pts ($2.50)', '5,000 pts ($5.00)', '10,000 pts ($10.00)'],
+        question: 'Adpayon में न्यूनतम निकासी (Minimum Withdrawal) कितनी है?',
+        options: ['₹10 (1,000 coins)', '₹25 (2,500 coins)', '₹50 (5,000 coins)', '₹100 (10,000 coins)'],
         correctOptionIndex: 2,
         rewardPoints: 10,
       },
       {
         id: 'q3',
-        question: 'Which network is supported for USDT cryptocurrency payouts?',
-        options: ['TRC20', 'BEP20 (BNB Smart Chain)', 'ERC20', 'Solana'],
+        question: 'भारत का केंद्रीय बैंक कौन सा है?',
+        options: ['State Bank of India', 'Reserve Bank of India', 'Punjab National Bank', 'HDFC Bank'],
         correctOptionIndex: 1,
         rewardPoints: 10,
       },
     ],
   },
+  GAME_ZONE: {
+    title: 'Game Zone (Bubble Shooter, 2048, Memory, Word)',
+    description: 'Score milestones par Points • har game ki daily limit!',
+    dailyLimit: 5,
+    minPoints: 5,
+    maxPoints: 50,
+  },
 };
+
+async function creditPlayEarnPoints(
+  session: mongoose.ClientSession,
+  userId: any,
+  attempt: any,
+  notes: string
+) {
+  if (!attempt.pointsAwarded || attempt.pointsAwarded <= 0) return;
+  const idempotencyKey = `PLAY_EARN_REWARD_${attempt._id}`;
+  const ledger = new WalletLedgerEntry({
+    userId,
+    entryType: 'TASK_REWARD',
+    amountPaise: 0,
+    pointsEquivalent: attempt.pointsAwarded,
+    status: 'CONFIRMED',
+    referenceEntity: 'PlayEarnAttempt',
+    referenceId: attempt._id,
+    idempotencyKey,
+    notes,
+    metadata: {
+      activity: attempt.activityType,
+      rewardPolicy: 'REDEEMABLE_V1',
+      unit: 'POINTS',
+      points: attempt.pointsAwarded,
+    },
+  });
+  await ledger.save({ session });
+}
+
+function isSolvable3x3(board: number[]): boolean {
+  let inversions = 0;
+  for (let i = 0; i < board.length; i++) {
+    if (board[i] === 0) continue;
+    for (let j = i + 1; j < board.length; j++) {
+      if (board[j] !== 0 && board[i] > board[j]) inversions++;
+    }
+  }
+  return inversions % 2 === 0;
+}
+
+function isSolved3x3(board: number[]): boolean {
+  const target = [1, 2, 3, 4, 5, 6, 7, 8, 0];
+  return board.length === 9 && board.every((v, i) => v === target[i]);
+}
+
+function generateSolvablePuzzleBoard(): number[] {
+  const board = [1, 2, 3, 4, 5, 6, 7, 8, 0];
+  // Perform 35 valid random empty-tile slides from solved state so it is guaranteed solvable & moderately shuffled
+  let emptyIdx = 8;
+  let prevIdx = -1;
+  for (let step = 0; step < 35; step++) {
+    const r = Math.floor(emptyIdx / 3);
+    const c = emptyIdx % 3;
+    const neighbors: number[] = [];
+    if (r > 0) neighbors.push((r - 1) * 3 + c);
+    if (r < 2) neighbors.push((r + 1) * 3 + c);
+    if (c > 0) neighbors.push(r * 3 + (c - 1));
+    if (c < 2) neighbors.push(r * 3 + (c + 1));
+    const filtered = neighbors.filter((n) => n !== prevIdx);
+    const pick = filtered[Math.floor(Math.random() * filtered.length)] ?? neighbors[0];
+    board[emptyIdx] = board[pick];
+    board[pick] = 0;
+    prevIdx = emptyIdx;
+    emptyIdx = pick;
+  }
+  if (isSolved3x3(board) || !isSolvable3x3(board)) {
+    return [1, 2, 3, 4, 5, 6, 0, 7, 8];
+  }
+  return board;
+}
 
 async function getOrInitConfig(type: PlayEarnActivityType) {
   let config = await PlayEarnConfig.findOne({ activityType: type });
@@ -105,7 +182,7 @@ export async function getActivitiesStatus(req: Request, res: Response): Promise<
     }
 
     const todayStr = getTodayString();
-    const activityTypes: PlayEarnActivityType[] = ['SPIN_WHEEL', 'SCRATCH_CARD', 'NUMBER_PUZZLE', 'QUIZ'];
+    const activityTypes: PlayEarnActivityType[] = ['SPIN_WHEEL', 'SCRATCH_CARD', 'NUMBER_PUZZLE', 'QUIZ', 'GAME_ZONE'];
 
     const activities = await Promise.all(
       activityTypes.map(async (type) => {
@@ -127,6 +204,7 @@ export async function getActivitiesStatus(req: Request, res: Response): Promise<
           SCRATCH_CARD: '✨',
           NUMBER_PUZZLE: '🧩',
           QUIZ: '🧠',
+          GAME_ZONE: '🎮',
         };
 
         return {
@@ -214,10 +292,11 @@ export async function spinWheel(req: Request, res: Response): Promise<void> {
       attemptNumber,
       pointsAwarded,
       usdValue,
-      status: 'PENDING_REVIEW',
+      status: 'COMPLETED',
       metadata: { segmentIndex, totalSegments: segments.length },
     });
     await attempt.save({ session });
+    await creditPlayEarnPoints(session, userId, attempt, `Spin Wheel (+${pointsAwarded} Points)`);
 
     await session.commitTransaction();
 
@@ -226,10 +305,10 @@ export async function spinWheel(req: Request, res: Response): Promise<void> {
       data: {
         attemptId: attempt._id.toString(),
         segmentIndex,
+        segments,
         pointsAwarded,
-        usdValue,
-        status: 'PENDING_REVIEW',
-        message: `Congratulations! You won ${pointsAwarded} points ($${usdValue.toFixed(3)} USD)! (Submitted for review)`,
+        status: 'COMPLETED',
+        message: `Congratulations! You won ${pointsAwarded} Points!`,
         remainingAttempts: Math.max(0, config.dailyLimit - attemptNumber),
       },
     });
@@ -241,7 +320,245 @@ export async function spinWheel(req: Request, res: Response): Promise<void> {
   }
 }
 
-// User: Scratch Card (Server-determined reward)
+// User: Get today's Scratch & Win session state (persists remaining cards, revealed state & reward)
+export async function getScratchState(req: Request, res: Response): Promise<void> {
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      res.status(401).json({ success: false, error: { message: 'Authentication required' } });
+      return;
+    }
+
+    const todayStr = getTodayString();
+    const config = await getOrInitConfig('SCRATCH_CARD');
+    const attempts = await PlayEarnAttempt.find({
+      userId,
+      activityType: 'SCRATCH_CARD',
+      date: todayStr,
+    }).sort({ attemptNumber: 1 });
+
+    const cards = attempts.map((a) => ({
+      cardId: a._id.toString(),
+      attemptNumber: a.attemptNumber,
+      status: a.status,
+      isRevealed: a.status === 'COMPLETED',
+      rewardPoints: a.pointsAwarded,
+    }));
+
+    const completedCount = attempts.filter((a) => a.status === 'COMPLETED').length;
+    const activeCard = cards.find((c) => c.status === 'IN_PROGRESS') || null;
+
+    res.json({
+      success: true,
+      data: {
+        enabled: config.enabled,
+        dailyLimit: config.dailyLimit,
+        minPoints: config.minPoints,
+        maxPoints: config.maxPoints,
+        attemptsUsedToday: attempts.length,
+        completedCount,
+        remainingCards: Math.max(0, config.dailyLimit - completedCount),
+        activeCard,
+        cards,
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: { message: error.message || 'Failed to load scratch state' } });
+  }
+}
+
+// User: Start or resume a Scratch Card session (server-bound reward, no reroll on reload)
+export async function startScratchCard(req: Request, res: Response): Promise<void> {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      await session.abortTransaction();
+      res.status(401).json({ success: false, error: { message: 'Authentication required' } });
+      return;
+    }
+
+    const todayStr = getTodayString();
+    const config = await getOrInitConfig('SCRATCH_CARD');
+
+    if (!config.enabled) {
+      await session.abortTransaction();
+      res.status(400).json({ success: false, error: { message: 'Scratch card is currently disabled.' } });
+      return;
+    }
+
+    // Resume existing IN_PROGRESS card if user reloaded/reopened mid-scratch
+    const existingInProgress = await PlayEarnAttempt.findOne({
+      userId,
+      activityType: 'SCRATCH_CARD',
+      date: todayStr,
+      status: 'IN_PROGRESS',
+    }).session(session);
+
+    const usedCount = await PlayEarnAttempt.countDocuments({
+      userId,
+      activityType: 'SCRATCH_CARD',
+      date: todayStr,
+    }).session(session);
+
+    if (existingInProgress) {
+      await session.commitTransaction();
+      res.json({
+        success: true,
+        data: {
+          cardId: existingInProgress._id.toString(),
+          attemptNumber: existingInProgress.attemptNumber,
+          rewardPoints: existingInProgress.pointsAwarded,
+          isRevealed: false,
+          status: 'IN_PROGRESS',
+          remainingCards: Math.max(0, config.dailyLimit - (usedCount - 1)),
+        },
+      });
+      return;
+    }
+
+    if (usedCount >= config.dailyLimit) {
+      await session.abortTransaction();
+      res.status(429).json({
+        success: false,
+        error: { message: `Daily scratch card limit reached (${config.dailyLimit}/${config.dailyLimit}).` },
+      });
+      return;
+    }
+
+    const min = Math.max(0, config.minPoints ?? 10);
+    const max = Math.max(min, config.maxPoints ?? 100);
+    const pointsAwarded = Math.floor(Math.random() * (max - min + 1)) + min;
+    const usdValue = pointsToUsd(pointsAwarded);
+    const attemptNumber = usedCount + 1;
+
+    const attempt = new PlayEarnAttempt({
+      userId,
+      activityType: 'SCRATCH_CARD',
+      date: todayStr,
+      attemptNumber,
+      pointsAwarded,
+      usdValue,
+      status: 'IN_PROGRESS',
+      metadata: { min, max },
+    });
+    await attempt.save({ session });
+    await session.commitTransaction();
+
+    res.json({
+      success: true,
+      data: {
+        cardId: attempt._id.toString(),
+        attemptNumber,
+        rewardPoints: pointsAwarded,
+        isRevealed: false,
+        status: 'IN_PROGRESS',
+        remainingCards: Math.max(0, config.dailyLimit - (attemptNumber - 1)),
+      },
+    });
+  } catch (error: any) {
+    await session.abortTransaction();
+    res.status(500).json({ success: false, error: { message: error.message || 'Scratch card start failed' } });
+  } finally {
+    session.endSession();
+  }
+}
+
+// User: Complete Scratch Card after >=60% drag scratch (credits Points exactly once)
+export async function completeScratchCard(req: Request, res: Response): Promise<void> {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      await session.abortTransaction();
+      res.status(401).json({ success: false, error: { message: 'Authentication required' } });
+      return;
+    }
+
+    const { cardId, scratchedPercent } = req.body || {};
+    if (!cardId) {
+      await session.abortTransaction();
+      res.status(400).json({ success: false, error: { message: 'cardId is required' } });
+      return;
+    }
+
+    const pct = Number(scratchedPercent || 0);
+    if (!Number.isFinite(pct) || pct < 60) {
+      await session.abortTransaction();
+      res.status(400).json({
+        success: false,
+        error: { message: 'Scratch at least 60% of the card to reveal and claim Points.' },
+      });
+      return;
+    }
+
+    const attempt = await PlayEarnAttempt.findOne({
+      _id: cardId,
+      userId,
+      activityType: 'SCRATCH_CARD',
+    }).session(session);
+
+    if (!attempt) {
+      await session.abortTransaction();
+      res.status(404).json({ success: false, error: { message: 'Scratch card session not found.' } });
+      return;
+    }
+
+    if (attempt.status !== 'IN_PROGRESS') {
+      await session.abortTransaction();
+      res.status(409).json({ success: false, error: { message: 'This scratch card has already been revealed.' } });
+      return;
+    }
+
+    attempt.status = 'COMPLETED';
+    attempt.metadata = {
+      ...(attempt.metadata || {}),
+      scratchedPercent: Math.min(100, Math.round(pct)),
+      completedAt: new Date(),
+    };
+    await attempt.save({ session });
+
+    await creditPlayEarnPoints(
+      session,
+      userId,
+      attempt,
+      `Scratch & Win • Card ${attempt.attemptNumber} (+${attempt.pointsAwarded} Points)`
+    );
+
+    const config = await getOrInitConfig('SCRATCH_CARD');
+    const completedCount = await PlayEarnAttempt.countDocuments({
+      userId,
+      activityType: 'SCRATCH_CARD',
+      date: attempt.date,
+      status: 'COMPLETED',
+    }).session(session);
+
+    await session.commitTransaction();
+
+    res.json({
+      success: true,
+      data: {
+        cardId: attempt._id.toString(),
+        revealedPoints: attempt.pointsAwarded,
+        isRevealed: true,
+        status: 'COMPLETED',
+        message: `Scratch reward revealed (+${attempt.pointsAwarded} Points)!`,
+        remainingCards: Math.max(0, config.dailyLimit - completedCount),
+      },
+    });
+  } catch (error: any) {
+    await session.abortTransaction();
+    res.status(500).json({ success: false, error: { message: error.message || 'Scratch card completion failed' } });
+  } finally {
+    session.endSession();
+  }
+}
+
+// Legacy single-step endpoint preserved for compatibility (no USD in message)
 export async function scratchCard(req: Request, res: Response): Promise<void> {
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -319,7 +636,105 @@ export async function scratchCard(req: Request, res: Response): Promise<void> {
   }
 }
 
-// User: Validate Sliding Number Puzzle (Server-validated solution)
+// User: Start or resume a Photo Puzzle session (guaranteed solvable & initially unsolved)
+export async function startPuzzle(req: Request, res: Response): Promise<void> {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      await session.abortTransaction();
+      res.status(401).json({ success: false, error: { message: 'Authentication required' } });
+      return;
+    }
+
+    const todayStr = getTodayString();
+    const config = await getOrInitConfig('NUMBER_PUZZLE');
+
+    if (!config.enabled) {
+      await session.abortTransaction();
+      res.status(400).json({ success: false, error: { message: 'Photo puzzle is currently disabled.' } });
+      return;
+    }
+
+    const existing = await PlayEarnAttempt.findOne({
+      userId,
+      activityType: 'NUMBER_PUZZLE',
+      date: todayStr,
+      status: 'IN_PROGRESS',
+    }).session(session);
+
+    const usedCount = await PlayEarnAttempt.countDocuments({
+      userId,
+      activityType: 'NUMBER_PUZZLE',
+      date: todayStr,
+    }).session(session);
+
+    const rewardPoints = config.puzzleConfig?.rewardPoints || config.minPoints || 25;
+    const timeLimitSeconds = config.puzzleConfig?.timeLimitSeconds || 120;
+
+    if (existing) {
+      await session.commitTransaction();
+      res.json({
+        success: true,
+        data: {
+          attemptId: existing._id.toString(),
+          initialBoard: existing.metadata?.initialBoard || generateSolvablePuzzleBoard(),
+          rewardPoints,
+          timeLimitSeconds,
+          dailyLimit: config.dailyLimit,
+          remainingAttempts: Math.max(0, config.dailyLimit - (usedCount - 1)),
+        },
+      });
+      return;
+    }
+
+    if (usedCount >= config.dailyLimit) {
+      await session.abortTransaction();
+      res.status(429).json({
+        success: false,
+        error: { message: `Daily puzzle limit reached (${config.dailyLimit}/${config.dailyLimit}).` },
+      });
+      return;
+    }
+
+    const initialBoard = generateSolvablePuzzleBoard();
+    const attemptNumber = usedCount + 1;
+
+    const attempt = new PlayEarnAttempt({
+      userId,
+      activityType: 'NUMBER_PUZZLE',
+      date: todayStr,
+      attemptNumber,
+      pointsAwarded: 0,
+      usdValue: 0,
+      status: 'IN_PROGRESS',
+      metadata: { initialBoard },
+    });
+    await attempt.save({ session });
+    await session.commitTransaction();
+
+    res.json({
+      success: true,
+      data: {
+        attemptId: attempt._id.toString(),
+        initialBoard,
+        rewardPoints,
+        timeLimitSeconds,
+        dailyLimit: config.dailyLimit,
+        remainingAttempts: Math.max(0, config.dailyLimit - (attemptNumber - 1)),
+      },
+    });
+  } catch (error: any) {
+    await session.abortTransaction();
+    res.status(500).json({ success: false, error: { message: error.message || 'Failed to start puzzle' } });
+  } finally {
+    session.endSession();
+  }
+}
+
+// User: Validate Sliding Photo Puzzle (Server-validated solution & duplicate protection)
 export async function validatePuzzle(req: Request, res: Response): Promise<void> {
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -332,28 +747,13 @@ export async function validatePuzzle(req: Request, res: Response): Promise<void>
       return;
     }
 
-    const { finalBoard, moves, elapsedSeconds } = req.body;
+    const { attemptId, finalBoard, moves, elapsedSeconds } = req.body;
     const todayStr = getTodayString();
     const config = await getOrInitConfig('NUMBER_PUZZLE');
 
     if (!config.enabled) {
       await session.abortTransaction();
-      res.status(400).json({ success: false, error: { message: 'Number puzzle is currently disabled.' } });
-      return;
-    }
-
-    const usedCount = await PlayEarnAttempt.countDocuments({
-      userId,
-      activityType: 'NUMBER_PUZZLE',
-      date: todayStr,
-    }).session(session);
-
-    if (usedCount >= config.dailyLimit) {
-      await session.abortTransaction();
-      res.status(429).json({
-        success: false,
-        error: { message: `Daily puzzle limit reached (${config.dailyLimit}/${config.dailyLimit}).` },
-      });
+      res.status(400).json({ success: false, error: { message: 'Photo puzzle is currently disabled.' } });
       return;
     }
 
@@ -381,21 +781,71 @@ export async function validatePuzzle(req: Request, res: Response): Promise<void>
       return;
     }
 
-    const pointsAwarded = config.puzzleConfig?.rewardPoints || 25;
+    const pointsAwarded = config.puzzleConfig?.rewardPoints || config.minPoints || 25;
     const usdValue = pointsToUsd(pointsAwarded);
-    const attemptNumber = usedCount + 1;
 
-    const attempt = new PlayEarnAttempt({
+    let attempt: any = null;
+    if (attemptId) {
+      attempt = await PlayEarnAttempt.findOne({
+        _id: attemptId,
+        userId,
+        activityType: 'NUMBER_PUZZLE',
+      }).session(session);
+
+      if (!attempt) {
+        await session.abortTransaction();
+        res.status(404).json({ success: false, error: { message: 'Puzzle session not found.' } });
+        return;
+      }
+
+      if (attempt.status !== 'IN_PROGRESS') {
+        await session.abortTransaction();
+        res.status(409).json({ success: false, error: { message: 'Puzzle reward already claimed for this session.' } });
+        return;
+      }
+
+      attempt.pointsAwarded = pointsAwarded;
+      attempt.usdValue = usdValue;
+      attempt.status = 'COMPLETED';
+      attempt.metadata = { ...(attempt.metadata || {}), moves, elapsedSeconds, completedAt: new Date() };
+      await attempt.save({ session });
+    } else {
+      const usedCount = await PlayEarnAttempt.countDocuments({
+        userId,
+        activityType: 'NUMBER_PUZZLE',
+        date: todayStr,
+      }).session(session);
+
+      if (usedCount >= config.dailyLimit) {
+        await session.abortTransaction();
+        res.status(429).json({
+          success: false,
+          error: { message: `Daily puzzle limit reached (${config.dailyLimit}/${config.dailyLimit}).` },
+        });
+        return;
+      }
+
+      attempt = new PlayEarnAttempt({
+        userId,
+        activityType: 'NUMBER_PUZZLE',
+        date: todayStr,
+        attemptNumber: usedCount + 1,
+        pointsAwarded,
+        usdValue,
+        status: 'COMPLETED',
+        metadata: { moves, elapsedSeconds },
+      });
+      await attempt.save({ session });
+    }
+
+    await creditPlayEarnPoints(session, userId, attempt, `Photo Puzzle Solved (+${pointsAwarded} Points)`);
+
+    const completedCount = await PlayEarnAttempt.countDocuments({
       userId,
       activityType: 'NUMBER_PUZZLE',
-      date: todayStr,
-      attemptNumber,
-      pointsAwarded,
-      usdValue,
-      status: 'PENDING_REVIEW',
-      metadata: { moves, elapsedSeconds },
-    });
-    await attempt.save({ session });
+      date: attempt.date,
+      status: 'COMPLETED',
+    }).session(session);
 
     await session.commitTransaction();
 
@@ -404,15 +854,218 @@ export async function validatePuzzle(req: Request, res: Response): Promise<void>
       data: {
         attemptId: attempt._id.toString(),
         pointsAwarded,
-        usdValue,
-        status: 'PENDING_REVIEW',
-        message: `Great job! Puzzle solved in ${moves} moves. +${pointsAwarded} points ($${usdValue.toFixed(3)} USD) submitted for review.`,
-        remainingAttempts: Math.max(0, config.dailyLimit - attemptNumber),
+        status: 'COMPLETED',
+        message: `Great job! Puzzle solved in ${moves} moves. +${pointsAwarded} Points credited!`,
+        remainingAttempts: Math.max(0, config.dailyLimit - completedCount),
       },
     });
   } catch (error: any) {
     await session.abortTransaction();
     res.status(500).json({ success: false, error: { message: error.message || 'Puzzle validation failed' } });
+  } finally {
+    session.endSession();
+  }
+}
+
+// User: Start Game Zone session
+export async function startGameZone(req: Request, res: Response): Promise<void> {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      await session.abortTransaction();
+      res.status(401).json({ success: false, error: { message: 'Authentication required' } });
+      return;
+    }
+
+    const { gameId } = req.body || {};
+    const validGames = ['BUBBLE', '2048', 'MEMORY', 'WORD'];
+    const normalizedGameId = validGames.includes(gameId) ? gameId : 'BUBBLE';
+
+    const todayStr = getTodayString();
+    const config = await getOrInitConfig('GAME_ZONE');
+
+    if (!config.enabled) {
+      await session.abortTransaction();
+      res.status(400).json({ success: false, error: { message: 'Game Zone is currently disabled.' } });
+      return;
+    }
+
+    const existing = await PlayEarnAttempt.findOne({
+      userId,
+      activityType: 'GAME_ZONE',
+      date: todayStr,
+      status: 'IN_PROGRESS',
+    }).session(session);
+
+    const usedCount = await PlayEarnAttempt.countDocuments({
+      userId,
+      activityType: 'GAME_ZONE',
+      date: todayStr,
+    }).session(session);
+
+    if (existing) {
+      existing.metadata = { ...(existing.metadata || {}), gameId: normalizedGameId };
+      await existing.save({ session });
+      await session.commitTransaction();
+      res.json({
+        success: true,
+        data: {
+          attemptId: existing._id.toString(),
+          gameId: normalizedGameId,
+          dailyLimit: config.dailyLimit,
+          remainingAttempts: Math.max(0, config.dailyLimit - (usedCount - 1)),
+          minPoints: config.minPoints,
+          maxPoints: config.maxPoints,
+        },
+      });
+      return;
+    }
+
+    if (usedCount >= config.dailyLimit) {
+      await session.abortTransaction();
+      res.status(429).json({
+        success: false,
+        error: { message: `Daily Game Zone limit reached (${config.dailyLimit}/${config.dailyLimit}).` },
+      });
+      return;
+    }
+
+    const attempt = new PlayEarnAttempt({
+      userId,
+      activityType: 'GAME_ZONE',
+      date: todayStr,
+      attemptNumber: usedCount + 1,
+      pointsAwarded: 0,
+      usdValue: 0,
+      status: 'IN_PROGRESS',
+      metadata: { gameId: normalizedGameId, startedAt: Date.now() },
+    });
+    await attempt.save({ session });
+    await session.commitTransaction();
+
+    res.json({
+      success: true,
+      data: {
+        attemptId: attempt._id.toString(),
+        gameId: normalizedGameId,
+        dailyLimit: config.dailyLimit,
+        remainingAttempts: Math.max(0, config.dailyLimit - usedCount),
+        minPoints: config.minPoints,
+        maxPoints: config.maxPoints,
+      },
+    });
+  } catch (error: any) {
+    await session.abortTransaction();
+    res.status(500).json({ success: false, error: { message: error.message || 'Failed to start game' } });
+  } finally {
+    session.endSession();
+  }
+}
+
+// User: Complete Game Zone session (Server-computed Points from score milestones)
+export async function completeGameZone(req: Request, res: Response): Promise<void> {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const userId = (req as any).user?.id || (req as any).user?._id;
+    if (!userId) {
+      await session.abortTransaction();
+      res.status(401).json({ success: false, error: { message: 'Authentication required' } });
+      return;
+    }
+
+    const { attemptId, gameId, score, durationSeconds, stats } = req.body || {};
+    if (!attemptId) {
+      await session.abortTransaction();
+      res.status(400).json({ success: false, error: { message: 'attemptId is required' } });
+      return;
+    }
+
+    const attempt = await PlayEarnAttempt.findOne({
+      _id: attemptId,
+      userId,
+      activityType: 'GAME_ZONE',
+    }).session(session);
+
+    if (!attempt) {
+      await session.abortTransaction();
+      res.status(404).json({ success: false, error: { message: 'Game session not found.' } });
+      return;
+    }
+
+    if (attempt.status !== 'IN_PROGRESS') {
+      await session.abortTransaction();
+      res.status(409).json({ success: false, error: { message: 'Reward already claimed for this game session.' } });
+      return;
+    }
+
+    const config = await getOrInitConfig('GAME_ZONE');
+    const numericScore = Math.max(0, Math.floor(Number(score) || 0));
+    const duration = Math.max(0, Math.floor(Number(durationSeconds) || 0));
+    const maxPts = Math.max(0, config.maxPoints || 50);
+    const minPts = Math.max(0, config.minPoints || 5);
+
+    let pointsAwarded = 0;
+    if (duration >= 1 && numericScore >= 1500) {
+      pointsAwarded = Math.min(maxPts, Math.max(minPts, 35));
+    } else if (duration >= 1 && numericScore >= 800) {
+      pointsAwarded = Math.min(maxPts, Math.max(minPts, 15));
+    } else if (duration >= 1 && numericScore >= 300) {
+      pointsAwarded = Math.min(maxPts, minPts);
+    }
+
+    attempt.pointsAwarded = pointsAwarded;
+    attempt.usdValue = pointsToUsd(pointsAwarded);
+    attempt.status = 'COMPLETED';
+    attempt.metadata = {
+      ...(attempt.metadata || {}),
+      gameId: gameId || attempt.metadata?.gameId || 'BUBBLE',
+      score: numericScore,
+      durationSeconds: duration,
+      stats: stats || {},
+      completedAt: new Date(),
+    };
+    await attempt.save({ session });
+
+    if (pointsAwarded > 0) {
+      await creditPlayEarnPoints(
+        session,
+        userId,
+        attempt,
+        `Game Zone (${attempt.metadata.gameId}) • Score ${numericScore} (+${pointsAwarded} Points)`
+      );
+    }
+
+    const completedCount = await PlayEarnAttempt.countDocuments({
+      userId,
+      activityType: 'GAME_ZONE',
+      date: attempt.date,
+      status: 'COMPLETED',
+    }).session(session);
+
+    await session.commitTransaction();
+
+    res.json({
+      success: true,
+      data: {
+        attemptId: attempt._id.toString(),
+        gameId: attempt.metadata.gameId,
+        score: numericScore,
+        pointsAwarded,
+        status: 'COMPLETED',
+        message: pointsAwarded > 0
+          ? `Game completed! Score ${numericScore} earned +${pointsAwarded} Points!`
+          : `Game completed with score ${numericScore}. Reach 300+ score to earn Points!`,
+        remainingAttempts: Math.max(0, config.dailyLimit - completedCount),
+      },
+    });
+  } catch (error: any) {
+    await session.abortTransaction();
+    res.status(500).json({ success: false, error: { message: error.message || 'Game completion failed' } });
   } finally {
     session.endSession();
   }
@@ -554,7 +1207,7 @@ export async function submitQuizAnswers(req: Request, res: Response): Promise<vo
 // Admin: Get all play & earn configs
 export async function adminGetConfigs(req: Request, res: Response): Promise<void> {
   try {
-    const activityTypes: PlayEarnActivityType[] = ['SPIN_WHEEL', 'SCRATCH_CARD', 'NUMBER_PUZZLE', 'QUIZ'];
+    const activityTypes: PlayEarnActivityType[] = ['SPIN_WHEEL', 'SCRATCH_CARD', 'NUMBER_PUZZLE', 'QUIZ', 'GAME_ZONE'];
     const configs = await Promise.all(activityTypes.map((t) => getOrInitConfig(t)));
     res.json({ success: true, data: configs });
   } catch (error: any) {
@@ -657,13 +1310,12 @@ export async function adminReviewAttempt(req: Request, res: Response): Promise<v
           referenceEntity: 'PlayEarnAttempt',
           referenceId: attempt._id,
           idempotencyKey,
-          notes: `${attempt.activityType} Reward Approved (+${attempt.pointsAwarded} pts)`,
+          notes: `${attempt.activityType} Reward Approved (+${attempt.pointsAwarded} Points)`,
           metadata: {
             activity: attempt.activityType,
             rewardPolicy: 'REDEEMABLE_V1',
-            currency: 'USD',
+            unit: 'POINTS',
             points: attempt.pointsAwarded,
-            usd: attempt.usdValue,
             reviewedBy: adminId,
           },
         });

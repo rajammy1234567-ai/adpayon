@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { Types } from 'mongoose';
 import { NewsArticle } from '../models/NewsArticle';
 import { logger } from '../config/logger';
+import { getNewsFeedMeta } from '../services/newsFeedSync.service';
 
 function isValidHttpUrl(urlString: string): boolean {
   try {
@@ -13,14 +14,15 @@ function isValidHttpUrl(urlString: string): boolean {
 }
 
 /**
- * Public/authenticated endpoint to fetch the admin-curated news feed.
- * No scraping, no third-party news API keys; local database-backed items only.
+ * Public/authenticated endpoint returning cached news feed (scheduled backend sync + admin-curated items).
+ * Never triggers upstream provider calls per user/app-open.
  */
 export async function getNewsFeed(_req: Request, res: Response): Promise<void> {
   try {
     const articles = await NewsArticle.find({ isPublished: true })
       .sort({ priority: -1, publishedAt: -1 })
-      .limit(20)
+      .limit(30)
+      .select('title summary source url imageUrl category rewardPoints readDurationSeconds publishedAt provider language')
       .lean();
 
     const formatted = articles.map((doc) => ({
@@ -29,13 +31,19 @@ export async function getNewsFeed(_req: Request, res: Response): Promise<void> {
       summary: doc.summary,
       source: doc.source,
       url: doc.url,
+      imageUrl: doc.imageUrl || '',
       category: doc.category,
+      provider: doc.provider || 'manual',
+      language: doc.language || 'en',
+      rewardPoints: (doc as any).rewardPoints ?? 10,
+      readDurationSeconds: (doc as any).readDurationSeconds ?? 30,
       publishedAt: doc.publishedAt,
     }));
 
     res.status(200).json({
       success: true,
       data: formatted,
+      meta: getNewsFeedMeta(),
     });
   } catch (error: any) {
     logger.error({ err: error }, 'Failed to retrieve news feed');
@@ -93,7 +101,7 @@ export async function listAllNewsAdmin(_req: Request, res: Response): Promise<vo
  */
 export async function createNewsArticle(req: Request, res: Response): Promise<void> {
   try {
-    const { title, summary, source, url, category, priority, isPublished } = req.body;
+    const { title, summary, source, url, category, priority, isPublished, rewardPoints, readDurationSeconds, isRewardBearing } = req.body;
 
     if (!title || typeof title !== 'string' || title.trim().length === 0) {
       res.status(400).json({
@@ -135,6 +143,9 @@ export async function createNewsArticle(req: Request, res: Response): Promise<vo
       category: typeof category === 'string' && category.trim().length > 0 ? category.trim() : 'announcement',
       priority: typeof priority === 'number' ? priority : 0,
       isPublished: isPublished === undefined ? true : Boolean(isPublished),
+      isRewardBearing: isRewardBearing === undefined ? true : Boolean(isRewardBearing),
+      rewardPoints: rewardPoints !== undefined ? Math.max(0, Number(rewardPoints)) : 10,
+      readDurationSeconds: readDurationSeconds !== undefined ? Math.max(5, Number(readDurationSeconds)) : 30,
       publishedAt: new Date(),
     });
 
@@ -192,7 +203,7 @@ export async function updateNewsArticle(req: Request, res: Response): Promise<vo
       return;
     }
 
-    const { title, summary, source, url, category, priority, isPublished } = req.body;
+    const { title, summary, source, url, category, priority, isPublished, rewardPoints, readDurationSeconds, isRewardBearing } = req.body;
 
     if (title !== undefined) {
       if (typeof title !== 'string' || title.trim().length === 0) {
@@ -244,6 +255,12 @@ export async function updateNewsArticle(req: Request, res: Response): Promise<vo
 
     if (priority !== undefined && typeof priority === 'number') {
       article.priority = priority;
+    }
+    if (req.body.rewardPoints !== undefined) {
+      article.rewardPoints = Math.max(0, Number(req.body.rewardPoints));
+    }
+    if (req.body.readDurationSeconds !== undefined) {
+      article.readDurationSeconds = Math.max(5, Number(req.body.readDurationSeconds));
     }
 
     if (isPublished !== undefined) {

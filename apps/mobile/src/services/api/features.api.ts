@@ -35,10 +35,78 @@ export async function claimAttendanceApi(): Promise<{
   return res.data;
 }
 
+import { API_BASE_URL } from './config';
+
 // Banners
-export async function getSponsoredBannersApi(): Promise<SponsoredBannerItem[]> {
-  const res = await apiClient<{ success: boolean; data: SponsoredBannerItem[] }>('/banners');
-  return res.data || [];
+export function resolveBannerMediaUrl(url?: string): string {
+  if (!url) return '';
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
+    return url;
+  }
+  const origin = API_BASE_URL.replace(/\/api\/?$/, '');
+  return `${origin}${url.startsWith('/') ? '' : '/'}${url}`;
+}
+
+export async function getSponsoredBannersApi(placement?: string): Promise<SponsoredBannerItem[]> {
+  const query = placement ? `?placement=${encodeURIComponent(placement)}` : '';
+  const res = await apiClient<{ success: boolean; data: SponsoredBannerItem[] }>(`/banners${query}`);
+  return (res.data || []).map((b) => {
+    const resolvedMedia = resolveBannerMediaUrl(b.mediaUrl || b.imageUrl);
+    return {
+      ...b,
+      imageUrl: resolvedMedia,
+      mediaUrl: resolvedMedia,
+      logoUrl: resolveBannerMediaUrl(b.logoUrl),
+      detailPhotoUrl: resolveBannerMediaUrl(b.detailPhotoUrl),
+    };
+  });
+}
+
+export async function getBannerDetailApi(id: string): Promise<SponsoredBannerItem> {
+  const res = await apiClient<{ success: boolean; data: SponsoredBannerItem }>(`/banners/${id}`);
+  const b = res.data;
+  return {
+    ...b,
+    imageUrl: resolveBannerMediaUrl(b.imageUrl),
+    logoUrl: resolveBannerMediaUrl(b.logoUrl),
+    detailPhotoUrl: resolveBannerMediaUrl(b.detailPhotoUrl),
+  };
+}
+
+export interface PublicAppConfig {
+  attendanceRewards: number[];
+  coinsPerRupee: number;
+  coinsPer10Rupees: number;
+  minWithdrawalCoins: number;
+  minWithdrawalRupees: number;
+  supportDetails: {
+    whatsappNumber: string;
+    email: string;
+    businessEmail: string;
+    timings: string;
+    officeAddress: string;
+  };
+  version: number;
+}
+
+export async function getPublicAppConfigApi(): Promise<PublicAppConfig> {
+  const res = await apiClient<{ success: boolean; data: PublicAppConfig }>('/config/public');
+  return res.data;
+}
+
+export async function updateUserProfileApi(data: {
+  name?: string;
+  email?: string;
+  state?: string;
+  city?: string;
+}): Promise<any> {
+  const res = await apiClient<{ success: boolean; data: any }>('/users/profile', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+    requiresAuth: true,
+  });
+  return res.data;
 }
 
 export async function trackBannerClickApi(id: string): Promise<void> {

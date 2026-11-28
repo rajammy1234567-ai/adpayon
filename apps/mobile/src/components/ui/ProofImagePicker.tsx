@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
   View,
   Text,
@@ -7,7 +8,6 @@ import {
   ActivityIndicator,
   StyleSheet,
   Platform,
-  Alert,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Camera, Image as ImageIcon, Trash2, CheckCircle2, AlertCircle } from 'lucide-react-native';
@@ -38,7 +38,7 @@ export const ProofImagePicker: React.FC<ProofImagePickerProps> = ({
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(
+        appAlert(
           'Permission Required',
           'Gallery access is needed to select and upload your completion screenshot.'
         );
@@ -218,10 +218,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 16,
     borderWidth: 1.5,
-    borderColor: '#E2E8F0',
+    borderColor: '#ECE8F3',
     borderStyle: 'dashed',
     borderRadius: 14,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F8F7FC',
     gap: 12,
   },
   iconCircle: {
@@ -250,7 +250,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.colors.border,
     overflow: 'hidden',
-    backgroundColor: '#0F172A',
+    backgroundColor: '#211A35',
   },
   previewImage: {
     width: '100%',

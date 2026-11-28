@@ -9,6 +9,10 @@ export interface IOfferSubmission {
   notes?: string;
   proofFileId?: string;
   proofUrl?: string;
+  proofFiles?: Array<{ fileId: string; url: string }>;
+  proofCleanupStatus?: 'NONE' | 'PENDING' | 'DONE' | 'FAILED';
+  proofDeletedAt?: Date;
+  proofCleanupError?: string;
   completionCode?: string;
   reviewNotes?: string;
   reviewedBy?: Types.ObjectId;
@@ -26,6 +30,17 @@ const schema = new Schema<IOfferSubmission>(
     notes: { type: String, maxlength: 2000 },
     proofFileId: { type: String, trim: true },
     proofUrl: { type: String, trim: true },
+    proofFiles: {
+      type: [{ _id: false, fileId: { type: String, trim: true }, url: { type: String, trim: true } }],
+      default: [],
+    },
+    proofCleanupStatus: {
+      type: String,
+      enum: ['NONE', 'PENDING', 'DONE', 'FAILED'],
+      default: 'NONE',
+    },
+    proofDeletedAt: Date,
+    proofCleanupError: { type: String, maxlength: 500 },
     completionCode: { type: String, maxlength: 200 },
     reviewNotes: { type: String, maxlength: 2000 },
     reviewedBy: { type: Schema.Types.ObjectId, ref: 'User' },

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
   View,
   Text,
@@ -7,73 +8,78 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Image,
-  Share,
-  Alert,
   Linking,
   TextInput,
-  Platform,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRoute, useNavigation, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   ArrowLeft,
-  Share2,
   ExternalLink,
-  Play,
-  CheckCircle,
-  Coins,
-  AlertCircle,
+  UploadCloud,
+  Clock,
   CheckCircle2,
+  AlertCircle,
+  Share2,
+  Check,
+  ShieldCheck,
+  XCircle,
 } from 'lucide-react-native';
 import { Offer } from '@adpayon/shared';
-import { THEME } from '../../constants/theme';
 import {
   getOfferDetailsApi,
   getOfferActivityApi,
-  generateOfferShareLinkApi,
   completeOfferApi,
+  startOffer18ClickApi,
+  getOffer18StatusApi,
+  generateOfferShareLinkApi,
 } from '../../services/api/offer.api';
 import { RootStackParamList } from '../../navigation/types';
 import { ProofImagePicker } from '../../components/ui/ProofImagePicker';
-
-type DetailSection = 'Benefits' | 'Whom to sell?' | 'T&C' | 'How to perform?' | 'FAQs';
+import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
+import { useWalletStore } from '../../store/walletStore';
 
 export const OfferDetailsScreen = () => {
   const { params } = useRoute<RouteProp<RootStackParamList, 'OfferDetails'>>();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const insets = useSafeAreaInsets();
+  const bottomSpacing = useBottomTabSpacing() + 30;
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const { fetchSummary, fetchTransactions } = useWalletStore();
 
   const [offer, setOffer] = useState<Offer | null>(null);
-  const [activity, setActivity] = useState<{
-    personalStats: NonNullable<Offer['personalStats']>;
-    submission: Offer['submission'] | null;
-  } | null>(null);
+  const [submission, setSubmission] = useState<Offer['submission'] | null>(null);
+  const [offer18Status, setOffer18Status] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'Details' | 'Marketing' | 'Training'>('Details');
-  const [section, setSection] = useState<DetailSection>('Benefits');
-  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
-  const [showSubmission, setShowSubmission] = useState(false);
-  const [notes, setNotes] = useState('');
-  const [proofFileId, setProofFileId] = useState('');
-  const [proofUrl, setProofUrl] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [launchingClick, setLaunchingClick] = useState(false);
+
+  // Manual proof form fields (1-3 screenshots, optional note)
   const [completionCode, setCompletionCode] = useState('');
+  const [notes, setNotes] = useState('');
+  const [proofFiles, setProofFiles] = useState<Array<{ fileId: string; url: string }>>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const detail = await getOfferDetailsApi(params.offerId || params.slug || '');
-      if (!detail.success || !detail.data?.id)
-        throw new Error('Invalid offer response. Please retry.');
-      const status = await getOfferActivityApi(detail.data.id);
-      if (!status.success) throw new Error('Unable to load your offer activity.');
-      setOffer(detail.data);
-      setActivity(status.data);
-    } catch (e: any) {
-      setError(e.message || 'Unable to load offer.');
+      if (!detail.success || !detail.data?.id) {
+        throw new Error('Offer not found.');
+      }
+      const loadedOffer = detail.data;
+      setOffer(loadedOffer);
+
+      if (loadedOffer.verificationMode === 'OFFER18_TRACKED') {
+        const o18Res = await getOffer18StatusApi(loadedOffer.id).catch(() => ({ success: false, data: null }));
+        setOffer18Status(o18Res.data || null);
+      } else {
+        const actRes = await getOfferActivityApi(loadedOffer.id).catch(() => ({ success: false, data: null }));
+        setSubmission(actRes.data?.submission || null);
+      }
+    } catch (err: any) {
+      setError(err.message || 'Unable to load offer details.');
     } finally {
       setLoading(false);
     }
@@ -83,611 +89,449 @@ export const OfferDetailsScreen = () => {
     load();
   }, [load]);
 
-  const open = async (url: string) => {
+  const handleOpenOffer = async () => {
+    if (!offer) return;
+    if (offer.verificationMode === 'OFFER18_TRACKED') {
+      try {
+        setLaunchingClick(true);
+        const res = await startOffer18ClickApi(offer.id);
+        if (res.success && res.data?.trackingUrl) {
+          await Linking.openURL(res.data.trackingUrl);
+          await load();
+        } else {
+          appAlert('Tracking Error', 'Could not generate Offer18 tracking link.');
+        }
+      } catch (err: any) {
+        appAlert('Offer18 Tracking', err.message || 'Failed to launch Offer18 link.');
+      } finally {
+        setLaunchingClick(false);
+      }
+      return;
+    }
+
+    const url = offer.completionConditions?.targetUrl;
+    if (!url || !/^https?:\/\//i.test(url)) {
+      appAlert('Notice', 'Partner link is not configured for this offer.');
+      return;
+    }
     try {
-      if (!/^https?:\/\//i.test(url)) throw new Error('This link is unavailable.');
       await Linking.openURL(url);
-    } catch (e: any) {
-      Alert.alert('Cannot open link', e.message || 'Please try again.');
+    } catch {
+      appAlert('Cannot open link', 'Please try again.');
     }
   };
 
-  const share = async (banner?: { title: string; imageUrl: string }) => {
-    if (!offer || busy) return;
-    setBusy(true);
+  const handleShare = async () => {
+    if (!offer) return;
     try {
-      const response = await generateOfferShareLinkApi(offer.id);
-      if (!response.success || !response.data.shareUrl)
-        throw new Error('Could not generate share link.');
-      const message = [
-        offer.content?.marketingMessage || offer.title,
-        banner?.title,
-        banner?.imageUrl,
-        response.data.shareUrl,
-      ]
-        .filter(Boolean)
-        .join('\n\n');
-      if (Platform.OS === 'web')
-        await Linking.openURL(`https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`);
-      else await Share.share({ title: offer.title, message });
-    } catch (e: any) {
-      Alert.alert('Share unavailable', e.message || 'Please retry.');
-    } finally {
-      setBusy(false);
+      const res = await generateOfferShareLinkApi(offer.id);
+      if (res.success && res.data?.shareUrl) {
+        appAlert('Share Link Ready', res.data.shareUrl);
+      }
+    } catch (err: any) {
+      appAlert('Share', err.message || 'Unable to generate share link.');
     }
   };
 
-  const submit = async () => {
-    if (!offer || busy) return;
-    if (notes.trim().length < 5) {
-      Alert.alert('Completion details', 'Describe what was completed (at least 5 characters).');
+  const handleSubmitProof = async () => {
+    if (!offer || offer.verificationMode === 'OFFER18_TRACKED') return;
+    if (proofFiles.length === 0) {
+      appAlert('Proof Required', 'कृपया 1 से 3 completion screenshots upload करें।');
       return;
     }
-    if (offer.completionConditions.requiresProof && !proofFileId && !proofUrl) {
-      Alert.alert('Proof Screenshot Required', 'Please upload a screenshot proof of completion.');
+    if (offer.completionConditions?.completionCodeRequired && !completionCode.trim()) {
+      appAlert('Reference Required', 'कृपया Registered Mobile ya Order Reference भरें।');
       return;
     }
+    const combinedNotes = [completionCode.trim(), notes.trim()].filter(Boolean).join(' - ');
 
-    setBusy(true);
+    setSubmitting(true);
     try {
       await completeOfferApi(offer.id, {
-        notes: notes.trim(),
-        proofFileId: proofFileId || undefined,
-        proofUrl: proofUrl.trim() || undefined,
+        proofFileId: proofFiles[0].fileId,
+        proofUrl: proofFiles[0].url,
+        proofFiles,
+        notes: combinedNotes || undefined,
         completionCode: completionCode.trim() || undefined,
       });
-      setShowSubmission(false);
-      await load();
-      Alert.alert(
-        'Submitted for Review',
-        'Your submission is now pending admin review. No points are credited until explicitly verified.'
-      );
-    } catch (e: any) {
-      Alert.alert('Submission failed', e.message || 'Please retry.');
+      appAlert('Proof Submitted', 'आपका proof review queue में भेज दिया गया है। Admin approval पर Points credit होंगे।');
+      setProofFiles([]);
+      await Promise.all([load(), fetchSummary(), fetchTransactions()]);
+    } catch (err: any) {
+      appAlert('Submission Failed', err.message || 'Unable to submit proof.');
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   };
 
-  const points = (title: string, items?: string[]) =>
-    items?.length ? (
-      <View style={styles.card}>
-        <Text style={styles.heading}>{title}</Text>
-        {items.map((text, i) => (
-          <View key={i} style={styles.point}>
-            <CheckCircle size={18} color={THEME.colors.primary} />
-            <Text style={styles.body}>{text}</Text>
-          </View>
-        ))}
-      </View>
-    ) : null;
+  if (loading) {
+    return (
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
+        <View style={styles.loadingCenter}>
+          <ActivityIndicator size="large" color="#7C3AED" />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
-  const c = offer?.content || {};
-  const usdReward = offer ? (offer.rewardPoints * 0.001).toFixed(2) : '0.00';
+  if (error || !offer) {
+    return (
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
+        <View style={styles.header}>
+          <TouchableOpacity activeOpacity={0.7} onPress={() => navigation.goBack()} style={styles.backButton}>
+            <ArrowLeft size={20} color="#211A35" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Offer Details</Text>
+          <View style={{ width: 36 }} />
+        </View>
+        <View style={styles.loadingCenter}>
+          <AlertCircle size={32} color="#EF4444" />
+          <Text style={{ fontSize: 14, color: '#334155', marginTop: 8 }}>{error || 'Offer not found'}</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
-  const hasMarketing = Boolean(
-    (c.marketingBanners && c.marketingBanners.length > 0) ||
-      (offer?.images && offer.images.length > 0) ||
-      !!c.marketingMessage
-  );
-
-  const hasTraining = Boolean(
-    (offer?.trainingLinks && offer.trainingLinks.length > 0) ||
-      (c.trackingNotes && c.trackingNotes.length > 0) ||
-      (c.payoutNotes && c.payoutNotes.length > 0)
-  );
-
-  const availableTabs = React.useMemo(() => {
-    const tabs: ('Details' | 'Marketing' | 'Training')[] = ['Details'];
-    if (hasMarketing) tabs.push('Marketing');
-    if (hasTraining) tabs.push('Training');
-    return tabs;
-  }, [hasMarketing, hasTraining]);
-
-  React.useEffect(() => {
-    if (!availableTabs.includes(tab)) {
-      setTab(availableTabs[0] || 'Details');
-    }
-  }, [availableTabs, tab]);
-
-  const hasBenefits = Boolean(offer?.description || (c.benefits && c.benefits.length > 0));
-  const hasEligibility = Boolean(
-    (c.eligibility && c.eligibility.length > 0) || (c.documents && c.documents.length > 0)
-  );
-  const hasSteps = Boolean(offer?.instructions && offer.instructions.length > 0);
-  const hasTerms = Boolean((c.terms && c.terms.length > 0) || offer?.additionalNotes);
-  const hasFaqs = Boolean(offer?.faqs && offer.faqs.length > 0);
-
-  const availableSections = React.useMemo(() => {
-    const list: DetailSection[] = [];
-    if (hasBenefits) list.push('Benefits');
-    if (hasEligibility) list.push('Whom to sell?');
-    if (hasSteps) list.push('How to perform?');
-    if (hasTerms) list.push('T&C');
-    if (hasFaqs) list.push('FAQs');
-    return list;
-  }, [hasBenefits, hasEligibility, hasSteps, hasTerms, hasFaqs]);
-
-  React.useEffect(() => {
-    if (availableSections.length > 0 && !availableSections.includes(section)) {
-      setSection(availableSections[0]);
-    }
-  }, [availableSections, section]);
+  const pts = offer.rewardPoints || 0;
+  const isOffer18 = offer.verificationMode === 'OFFER18_TRACKED';
+  const logoUri = offer.content?.logoUrl || offer.bannerUrl || offer.images?.[0];
+  const canSubmitManual = !isOffer18 && (!submission || submission.status === 'REJECTED');
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity
-          accessibilityLabel="Go back"
-          style={styles.touch}
-          onPress={() => navigation.goBack()}
-        >
-          <ArrowLeft size={24} color={THEME.colors.textPrimary} />
+        <TouchableOpacity activeOpacity={0.7} onPress={() => navigation.goBack()} style={styles.backButton}>
+          <ArrowLeft size={20} color="#211A35" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Task Hub Offer</Text>
+        <Text style={styles.headerTitle}>Offer Details</Text>
+        <TouchableOpacity activeOpacity={0.7} onPress={handleShare} style={styles.shareButton}>
+          <Share2 size={18} color="#716A80" />
+        </TouchableOpacity>
       </View>
 
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={THEME.colors.primary} />
-          <Text style={styles.body}>Loading offer details...</Text>
-        </View>
-      ) : error || !offer ? (
-        <View style={styles.center}>
-          <Text style={styles.body}>{error || 'Offer not found.'}</Text>
-          <TouchableOpacity style={styles.primary} onPress={load}>
-            <Text style={styles.white}>Try Again</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
-            <View style={styles.hero}>
-              {!!offer.bannerUrl && (
-                <Image
-                  accessibilityLabel={`${offer.title} banner`}
-                  source={{ uri: offer.bannerUrl }}
-                  resizeMode="cover"
-                  style={styles.heroImage}
-                />
-              )}
-              <View style={styles.heroHeading}>
-                {!!c.logoUrl ? (
-                  <Image source={{ uri: c.logoUrl }} resizeMode="contain" style={styles.logo} />
-                ) : (
-                  <View style={[styles.logo, { alignItems: 'center', justifyContent: 'center' }]}>
-                    <Coins size={28} color={THEME.colors.primary} />
-                  </View>
-                )}
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.heroTitle}>{offer.title}</Text>
-                  <Text style={styles.heroSubtitle}>
-                    Earn {offer.rewardPoints.toLocaleString()} PTS (${usdReward} USD)
-                  </Text>
-                </View>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomSpacing }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Top Hero Card */}
+        <View style={styles.heroCard}>
+          <View style={styles.heroTopRow}>
+            {logoUri ? (
+              <Image source={{ uri: logoUri }} style={styles.heroLogo} />
+            ) : (
+              <View style={[styles.heroLogo, { alignItems: 'center', justifyContent: 'center' }]}>
+                <ShieldCheck size={24} color="#7C3AED" />
               </View>
-
-              {/* Prominent BankSathi Style Apply / Open Link Button */}
-              {!!offer.completionConditions?.targetUrl && (
-                <View style={styles.heroActionWrapper}>
-                  <TouchableOpacity
-                    style={styles.applyNowBtn}
-                    activeOpacity={0.88}
-                    onPress={() => open(offer.completionConditions.targetUrl!)}
-                  >
-                    <Text style={styles.applyNowText}>Apply / Open Application Link ↗</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
-              <View style={styles.stats}>
-                {[
-                  ['Reward', `${offer.rewardPoints.toLocaleString()} PTS ($${usdReward})`],
-                  ['Submissions', activity?.personalStats.totalLeads || 0],
-                  ['Approved', activity?.personalStats.totalSales || 0],
-                ].map(([label, value]) => (
-                  <View key={label} style={styles.stat}>
-                    <Text style={styles.statValue}>{value}</Text>
-                    <Text style={styles.statLabel}>{label}</Text>
-                  </View>
-                ))}
+            )}
+            <View style={styles.heroInfo}>
+              <View style={styles.categoryBadge}>
+                <Text style={styles.categoryBadgeText}>
+                  {offer.categoryName || (isOffer18 ? 'Offer18 Auto-Tracked' : 'Manual Verification')}
+                </Text>
               </View>
+              <Text style={styles.heroTitle}>{offer.title}</Text>
             </View>
+          </View>
 
-            {availableTabs.length > 1 && (
-              <View style={styles.tabs}>
-                {availableTabs.map((t) => (
-                  <TouchableOpacity
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: tab === t }}
-                    key={t}
-                    style={[styles.tab, tab === t && styles.tabActive]}
-                    onPress={() => setTab(t)}
-                  >
-                    <Text style={[styles.tabText, tab === t && styles.red]}>{t}</Text>
-                  </TouchableOpacity>
-                ))}
+          <Text style={styles.heroDesc}>{offer.description}</Text>
+
+          {/* Reward & Timeline Bar */}
+          <View style={styles.heroRewardStrip}>
+            <View>
+              <Text style={styles.rewardSubtext}>REWARD</Text>
+              <Text style={styles.rewardBoldText}>{pts.toLocaleString()} Points</Text>
+            </View>
+            <View style={styles.timeTag}>
+              <Clock size={13} color="#716A80" />
+              <Text style={styles.timeTagText}>{isOffer18 ? 'S2S Auto Tracked' : 'Admin Review'}</Text>
+            </View>
+          </View>
+
+          {/* Action Buttons */}
+          <View style={styles.heroActionRow}>
+            <TouchableOpacity
+              activeOpacity={0.88}
+              disabled={launchingClick}
+              onPress={handleOpenOffer}
+              style={styles.startBtn}
+            >
+              <Text style={styles.startBtnText}>
+                {launchingClick ? 'Generating Link...' : 'Start Offer'}
+              </Text>
+              <ExternalLink size={15} color="#FFFFFF" />
+            </TouchableOpacity>
+
+            {!isOffer18 && (
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => scrollRef.current?.scrollToEnd({ animated: true })}
+                style={styles.proofBtn}
+              >
+                <UploadCloud size={15} color="#7C3AED" />
+                <Text style={styles.proofBtnText}>Upload Proof</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+        {/* How to Complete */}
+        {Array.isArray(offer.instructions) && offer.instructions.length > 0 && (
+          <View style={styles.cardSection}>
+            <Text style={styles.sectionTitle}>How to Complete</Text>
+            <View style={styles.stepsList}>
+              {offer.instructions.map((step, idx) => (
+                <View key={idx} style={styles.stepRow}>
+                  <View style={styles.stepNum}><Text style={styles.stepNumText}>{idx + 1}</Text></View>
+                  <Text style={styles.stepDesc}>{step}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* Terms & Eligibility */}
+        {(offer.content?.eligibility?.length || offer.content?.terms?.length || offer.content?.benefits?.length) ? (
+          <View style={styles.cardSection}>
+            <Text style={styles.sectionTitle}>Terms & Eligibility</Text>
+            <View style={styles.termsList}>
+              {(offer.content?.eligibility || []).map((el, i) => (
+                <View key={`e-${i}`} style={styles.termRow}>
+                  <Check size={14} color="#7C3AED" />
+                  <Text style={styles.termText}>{el}</Text>
+                </View>
+              ))}
+              {(offer.content?.benefits || []).map((b, i) => (
+                <View key={`b-${i}`} style={styles.termRow}>
+                  <Check size={14} color="#059669" />
+                  <Text style={styles.termText}>{b}</Text>
+                </View>
+              ))}
+              {(offer.content?.terms || []).map((t, i) => (
+                <View key={`t-${i}`} style={styles.termRow}>
+                  <AlertCircle size={14} color="#716A80" />
+                  <Text style={styles.termText}>{t}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {/* Verification Status / Submission Section */}
+        {isOffer18 ? (
+          <View style={styles.cardSection}>
+            <Text style={styles.sectionTitle}>Offer18 Automatic Verification Status</Text>
+            {offer18Status ? (
+              <View style={[
+                styles.statusBox,
+                offer18Status.status === 'APPROVED' ? styles.statusApproved :
+                offer18Status.status === 'REJECTED' || offer18Status.status === 'CANCELLED' ? styles.statusRejected :
+                styles.statusPending
+              ]}>
+                <Text style={styles.statusTitle}>Status: {offer18Status.status}</Text>
+                <Text style={styles.statusDesc}>Click ID: {offer18Status.clickId}</Text>
+                {offer18Status.status === 'APPROVED' && (
+                  <Text style={styles.statusDesc}>+{offer18Status.rewardCoins} Points credited to your wallet!</Text>
+                )}
+                {(offer18Status.status === 'CLICKED' || offer18Status.status === 'PENDING') && (
+                  <Text style={styles.statusDesc}>
+                    Partner conversion approve होने पर Points स्वतः जुड़ जाएंगे। इसमें manual proof की आवश्यकता नहीं है।
+                  </Text>
+                )}
+              </View>
+            ) : (
+              <Text style={styles.termText}>
+                ऊपर "Offer शुरू करें" बटन पर क्लिक करके पार्टनर पेज पर टास्क पूरा करें। कन्वर्जन अप्रूव होते ही रिवॉर्ड ऑटोमैटिक क्रेडिट होगा।
+              </Text>
+            )}
+          </View>
+        ) : (
+          <View style={styles.cardSection}>
+            <Text style={styles.sectionTitle}>Upload Proof (Manual Verification)</Text>
+
+            {submission?.status === 'PENDING' && (
+              <View style={[styles.statusBox, styles.statusPending]}>
+                <Clock size={24} color="#D97706" />
+                <Text style={styles.statusTitle}>Pending Admin Review</Text>
+                <Text style={styles.statusDesc}>
+                  आपका screenshot समीक्षा के लिए भेजा जा चुका है। Admin approval के बाद {pts.toLocaleString()} Points क्रेडिट होंगे।
+                </Text>
               </View>
             )}
 
-            {tab === 'Details' && (
-              <>
-                {availableSections.length > 0 && (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.chips}
-                  >
-                    {availableSections.map((s) => (
-                      <TouchableOpacity
-                        key={s}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected: section === s }}
-                        style={[styles.chip, section === s && styles.chipActive]}
-                        onPress={() => setSection(s)}
+            {submission?.status === 'APPROVED' && (
+              <View style={[styles.statusBox, styles.statusApproved]}>
+                <CheckCircle2 size={28} color="#059669" />
+                <Text style={styles.statusTitle}>Approved & Credited!</Text>
+                <Text style={styles.statusDesc}>
+                  आपका proof अप्रूव हो गया है और +{pts.toLocaleString()} Points वॉलेट में जुड़ चुके हैं।
+                </Text>
+              </View>
+            )}
+
+            {submission?.status === 'REJECTED' && (
+              <View style={[styles.statusBox, styles.statusRejected]}>
+                <XCircle size={24} color="#DC2626" />
+                <Text style={[styles.statusTitle, { color: '#991B1B' }]}>Submission Rejected — Resubmit Corrected Proof</Text>
+                <Text style={[styles.statusDesc, { color: '#B91C1C' }]}>
+                  Reason: {submission.reviewNotes || 'Please upload a clearer valid screenshot.'}
+                </Text>
+              </View>
+            )}
+
+            {canSubmitManual && (
+              <View style={styles.formContainer}>
+                <Text style={styles.inputLabel}>Completion Screenshots * ({proofFiles.length}/3)</Text>
+                {proofFiles.length > 0 && (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
+                    {proofFiles.map((pf, idx) => (
+                      <View
+                        key={pf.fileId}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          backgroundColor: '#F3EFFD',
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: '#DDD6FE',
+                        }}
                       >
-                        <Text style={section === s ? styles.white : styles.tabText}>{s}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                )}
-
-                {section === 'Benefits' && (
-                  <>
-                    {!!offer.description && (
-                      <View style={styles.card}>
-                        <Text style={styles.heading}>About this offer</Text>
-                        <Text style={styles.body}>{offer.description}</Text>
-                      </View>
-                    )}
-                    {points('Benefits', c.benefits)}
-                  </>
-                )}
-
-                {section === 'Whom to sell?' && (
-                  <>
-                    {points('Eligibility criteria', c.eligibility)}
-                    {points('Documents required', c.documents)}
-                  </>
-                )}
-
-                {section === 'How to perform?' && (
-                  <View style={styles.card}>
-                    <Text style={styles.heading}>Step-by-step process</Text>
-                    {offer.instructions?.map((text, i) => (
-                      <View key={i} style={styles.point}>
-                        <Text style={styles.step}>{i + 1}.</Text>
-                        <Text style={styles.body}>{text}</Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-
-                {section === 'T&C' && (
-                  <>
-                    {points('Rules to follow', c.terms)}
-                    {!!offer.additionalNotes && (
-                      <View style={styles.card}>
-                        <Text style={styles.heading}>Additional Notes</Text>
-                        <Text style={styles.body}>{offer.additionalNotes}</Text>
-                      </View>
-                    )}
-                  </>
-                )}
-
-                {section === 'FAQs' && (
-                  <>
-                    {offer.faqs?.map((faq, i) => (
-                      <TouchableOpacity
-                        key={i}
-                        accessibilityRole="button"
-                        accessibilityState={{ expanded: !!expanded[i] }}
-                        style={styles.card}
-                        onPress={() => setExpanded((p) => ({ ...p, [i]: !p[i] }))}
-                      >
-                        <Text style={styles.heading}>
-                          {i + 1}. {faq.question} {expanded[i] ? '−' : '+'}
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#5B21B6' }}>
+                          Screenshot #{idx + 1}
                         </Text>
-                        {expanded[i] && <Text style={styles.body}>{faq.answer}</Text>}
-                      </TouchableOpacity>
-                    ))}
-                  </>
-                )}
-              </>
-            )}
-
-            {tab === 'Marketing' && (
-              <>
-                <Text style={styles.empty}>Share these approved materials with your customers.</Text>
-                {c.marketingBanners?.map((banner, i) => (
-                  <View key={i} style={styles.card}>
-                    <Image
-                      source={{ uri: banner.imageUrl }}
-                      accessibilityLabel={banner.title}
-                      style={styles.marketingImage}
-                      resizeMode="contain"
-                    />
-                    <Text style={styles.heading}>{banner.title}</Text>
-                    <TouchableOpacity disabled={busy} onPress={() => share(banner)} style={styles.outline}>
-                      <Text style={styles.red}>Share banner & offer link</Text>
-                    </TouchableOpacity>
-                  </View>
-                ))}
-                {offer.images?.map((url, i) => (
-                  <View style={styles.card} key={i}>
-                    <Image source={{ uri: url }} style={styles.marketingImage} resizeMode="contain" />
-                    <TouchableOpacity
-                      style={styles.outline}
-                      disabled={busy}
-                      onPress={() => share({ title: offer.title, imageUrl: url })}
-                    >
-                      <Text style={styles.red}>Share image & offer link</Text>
-                    </TouchableOpacity>
-                  </View>
-                ))}
-                {!!c.marketingMessage && (
-                  <View style={styles.card}>
-                    <Text style={styles.body}>{c.marketingMessage}</Text>
-                  </View>
-                )}
-              </>
-            )}
-
-            {tab === 'Training' && (
-              <>
-                {offer.trainingLinks?.length ? (
-                  offer.trainingLinks.map((link, i) => (
-                    <TouchableOpacity
-                      accessibilityRole="link"
-                      key={i}
-                      style={styles.card}
-                      onPress={() => open(link.url)}
-                    >
-                      {!!link.thumbnailUrl && (
-                        <Image source={{ uri: link.thumbnailUrl }} style={styles.marketingImage} resizeMode="cover" />
-                      )}
-                      <View style={styles.point}>
-                        <Play size={22} color={THEME.colors.primary} />
-                        <Text style={styles.heading}>{link.title}</Text>
+                        <TouchableOpacity
+                          onPress={() =>
+                            setProofFiles((prev) => prev.filter((item) => item.fileId !== pf.fileId))
+                          }
+                        >
+                          <XCircle size={15} color="#EF4444" />
+                        </TouchableOpacity>
                       </View>
-                      {!!link.description && <Text style={styles.body}>{link.description}</Text>}
-                      <Text style={styles.red}>Open training ↗</Text>
-                    </TouchableOpacity>
-                  ))
-                ) : (
-                  <Text style={styles.empty}>Training has not been published yet.</Text>
-                )}
-                {points('Tracking time', c.trackingNotes)}
-                {points('Payout information', c.payoutNotes)}
-              </>
-            )}
-
-            {/* Complete Offer & Manual Verification Box */}
-            <View style={styles.card}>
-              <Text style={styles.heading}>Verification & Completion</Text>
-              <Text style={styles.body}>
-                Opening or sharing a link does not award points. Follow the steps, take a screenshot of completion, and submit for verification. Points credit upon admin approval.
-              </Text>
-              {!!offer.completionConditions.conditionDescription && (
-                <Text style={styles.body}>{offer.completionConditions.conditionDescription}</Text>
-              )}
-              {!!offer.completionConditions.targetUrl && (
-                <TouchableOpacity style={styles.outline} onPress={() => open(offer.completionConditions.targetUrl!)}>
-                  <Text style={styles.red}>Open partner link</Text>
-                  <ExternalLink size={18} color={THEME.colors.primary} />
-                </TouchableOpacity>
-              )}
-
-              {/* Status Banner */}
-              {activity?.submission && (
-                <View
-                  style={[
-                    styles.statusBox,
-                    activity.submission.status === 'APPROVED'
-                      ? styles.statusApproved
-                      : activity.submission.status === 'REJECTED'
-                      ? styles.statusRejected
-                      : styles.statusPending,
-                  ]}
-                >
-                  <View style={styles.statusHeaderRow}>
-                    {activity.submission.status === 'APPROVED' ? (
-                      <CheckCircle2 size={18} color={THEME.colors.emerald} />
-                    ) : activity.submission.status === 'REJECTED' ? (
-                      <AlertCircle size={18} color={THEME.colors.danger} />
-                    ) : (
-                      <ActivityIndicator size="small" color="#D97706" />
-                    )}
-                    <Text style={styles.statusTitle}>
-                      {activity.submission.status === 'APPROVED'
-                        ? 'Submission Approved'
-                        : activity.submission.status === 'REJECTED'
-                        ? 'Submission Rejected'
-                        : 'Pending Admin Review'}
-                    </Text>
+                    ))}
                   </View>
-                  <Text style={styles.statusNotes}>
-                    {activity.submission.status === 'APPROVED'
-                      ? `Your action was verified! +${offer.rewardPoints.toLocaleString()} PTS ($${usdReward} USD) credited to your balance.`
-                      : activity.submission.status === 'REJECTED'
-                      ? `Reason: ${activity.submission.reviewNotes || 'Verification criteria not satisfied.'} You may upload corrected proof below.`
-                      : 'Your screenshot proof is in the admin review queue. No points have been credited yet.'}
-                  </Text>
-                </View>
-              )}
-
-              {/* Submission Toggle */}
-              {(!activity?.submission || activity.submission.status === 'REJECTED') && (
-                <TouchableOpacity
-                  style={styles.outline}
-                  onPress={() => setShowSubmission((v) => !v)}
-                >
-                  <Text style={styles.red}>
-                    {showSubmission
-                      ? 'Close Submission Form'
-                      : activity?.submission?.status === 'REJECTED'
-                      ? 'Resubmit Corrected Proof'
-                      : 'Submit Completed Action'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-
-              {showSubmission && (
-                <View style={styles.submissionForm}>
-                  <Text style={styles.inputLabel}>Completion Description</Text>
-                  <TextInput
-                    accessibilityLabel="Completion details"
-                    placeholder="Describe what was completed (account ID, reference, date, etc.). Min 5 characters."
-                    multiline
-                    maxLength={2000}
-                    value={notes}
-                    onChangeText={setNotes}
-                    style={styles.input}
-                  />
-
-                  {/* Real Image Picker & Uploader */}
+                )}
+                {proofFiles.length < 3 && (
                   <ProofImagePicker
-                    label="Upload Screenshot Proof"
-                    helperText={
-                      offer.completionConditions.proofInstructions ||
-                      'Attach screenshot proof of your completed action (PNG, JPG, WebP up to 5MB).'
-                    }
+                    key={`picker-${proofFiles.length}`}
                     onProofUploaded={(proof) => {
-                      setProofFileId(proof?.fileId || '');
-                      setProofUrl(proof?.url || '');
+                      if (proof) {
+                        setProofFiles((prev) =>
+                          prev.some((p) => p.fileId === proof.fileId) || prev.length >= 3
+                            ? prev
+                            : [...prev, { fileId: proof.fileId, url: proof.url }]
+                        );
+                      }
                     }}
                   />
+                )}
 
-                  {offer.completionConditions.completionCodeRequired && (
-                    <View style={{ marginTop: 8 }}>
-                      <Text style={styles.inputLabel}>Partner Reference Code</Text>
-                      <TextInput
-                        accessibilityLabel="Partner reference code"
-                        placeholder="e.g. ORDER-94821 or TX-849102"
-                        value={completionCode}
-                        onChangeText={setCompletionCode}
-                        style={styles.input}
-                      />
-                    </View>
+                <Text style={styles.inputLabel}>
+                  Registered Mobile / Order Reference {offer.completionConditions?.completionCodeRequired ? '*' : '(Optional)'}
+                </Text>
+                <TextInput
+                  value={completionCode}
+                  onChangeText={setCompletionCode}
+                  placeholder="e.g. 9876543210 ya Order #12345"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.textInput}
+                />
+
+                <Text style={styles.inputLabel}>Note (Optional)</Text>
+                <TextInput
+                  value={notes}
+                  onChangeText={setNotes}
+                  placeholder="Optional completion note"
+                  placeholderTextColor="#94A3B8"
+                  style={[styles.textInput, styles.textArea]}
+                  multiline
+                  numberOfLines={3}
+                />
+
+                <TouchableOpacity
+                  activeOpacity={0.88}
+                  onPress={handleSubmitProof}
+                  disabled={submitting}
+                  style={[styles.submitProofBtn, submitting && styles.submitProofBtnDisabled]}
+                >
+                  {submitting ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <>
+                      <UploadCloud size={16} color="#FFFFFF" />
+                      <Text style={styles.submitProofBtnText}>
+                        {submission?.status === 'REJECTED' ? 'Corrected Proof Resubmit करें' : 'Proof Submit करें'}
+                      </Text>
+                    </>
                   )}
-
-                  <TouchableOpacity
-                    disabled={busy || notes.trim().length < 5 || (offer.completionConditions.requiresProof && !proofFileId && !proofUrl)}
-                    style={[
-                      styles.primary,
-                      (busy || notes.trim().length < 5 || (offer.completionConditions.requiresProof && !proofFileId && !proofUrl)) && {
-                        opacity: 0.5,
-                      },
-                    ]}
-                    onPress={submit}
-                  >
-                    {busy ? (
-                      <ActivityIndicator color="white" />
-                    ) : (
-                      <Text style={styles.white}>Submit for Admin Verification</Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
-          </ScrollView>
-
-          {/* Sticky Footer */}
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.tabText}>Earn on approval</Text>
-              <Text style={styles.reward}>{offer.rewardPoints.toLocaleString()} pts</Text>
-              <Text style={styles.muted}>${usdReward} USD</Text>
-            </View>
-            <TouchableOpacity
-              accessibilityLabel="Share offer to customer"
-              disabled={busy}
-              style={[styles.primary, { flex: 1.3 }]}
-              onPress={() => share()}
-            >
-              {busy ? (
-                <ActivityIndicator color="white" />
-              ) : (
-                <>
-                  <Text style={styles.white}>Share & Refer</Text>
-                  <Share2 size={18} color="white" />
-                </>
-              )}
-            </TouchableOpacity>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
-        </>
-      )}
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: THEME.colors.background },
-  header: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'white', paddingHorizontal: 12 },
-  touch: { padding: 12, minWidth: 48, minHeight: 48 },
-  headerTitle: { fontSize: 20, fontWeight: '700', color: THEME.colors.textPrimary },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 16 },
-  scroll: { paddingBottom: 24 },
-  hero: { margin: 16, backgroundColor: THEME.colors.primary, borderRadius: 26, overflow: 'hidden' },
-  heroImage: { width: '100%', height: 145 },
-  heroHeading: { padding: 20, flexDirection: 'row', gap: 14, alignItems: 'center' },
-  logo: { width: 64, height: 64, backgroundColor: 'white', borderRadius: 12 },
-  heroTitle: { fontSize: 20, fontWeight: '700', color: 'white' },
-  heroSubtitle: { fontSize: 13, fontWeight: '600', color: '#FEF3C7', marginTop: 4 },
-  heroActionWrapper: { paddingHorizontal: 20, paddingBottom: 16 },
-  applyNowBtn: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+  container: { flex: 1, backgroundColor: '#F8F7FC' },
+  loadingCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  header: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
-  applyNowText: {
-    color: THEME.colors.primary,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  stats: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#FFFFFF66', marginHorizontal: 20, paddingVertical: 20 },
-  stat: { flex: 1, alignItems: 'center' },
-  statValue: { fontSize: 17, fontWeight: '700', color: 'white' },
-  statLabel: { fontSize: 12, color: 'white', marginTop: 5 },
-  tabs: { flexDirection: 'row', backgroundColor: 'white' },
-  tab: { flex: 1, paddingVertical: 16, alignItems: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabActive: { borderBottomColor: THEME.colors.primary },
-  tabText: { color: THEME.colors.textPrimary, fontWeight: '600', fontSize: 14 },
-  red: { color: THEME.colors.primary, fontWeight: '600' },
-  chips: { padding: 16, gap: 8 },
-  chip: { paddingHorizontal: 16, minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: THEME.colors.border, borderRadius: 24, backgroundColor: 'white' },
-  chipActive: { backgroundColor: THEME.colors.primary, borderColor: THEME.colors.primary },
-  card: { marginHorizontal: 16, marginVertical: 8, padding: 18, backgroundColor: 'white', borderWidth: 1, borderColor: THEME.colors.border, borderRadius: 16, gap: 12 },
-  heading: { color: THEME.colors.textPrimary, fontSize: 18, fontWeight: '700', flexShrink: 1 },
-  body: { flexShrink: 1, color: THEME.colors.textSecondary, fontSize: 15, lineHeight: 24 },
-  point: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  step: { fontSize: 16, fontWeight: '700', color: THEME.colors.primary },
-  empty: { padding: 20, color: THEME.colors.textSecondary, lineHeight: 23 },
-  marketingImage: { width: '100%', height: 200, borderRadius: 12 },
-  outline: { minHeight: 48, padding: 12, borderWidth: 1, borderColor: THEME.colors.primary, borderRadius: 24, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
-  primary: { minHeight: 48, borderRadius: 25, backgroundColor: THEME.colors.primary, padding: 12, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
-  white: { color: 'white', fontWeight: '700', fontSize: 14 },
-  statusBox: { padding: 14, borderRadius: 12, gap: 6 },
-  statusPending: { backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#F59E0B' },
-  statusApproved: { backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#10B981' },
-  statusRejected: { backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#EF4444' },
-  statusHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  statusTitle: { fontSize: 14, fontWeight: '700', color: THEME.colors.textPrimary },
-  statusNotes: { fontSize: 13, color: THEME.colors.textSecondary, lineHeight: 19 },
-  submissionForm: { gap: 12, marginTop: 8 },
-  inputLabel: { fontSize: 13, fontWeight: '700', color: THEME.colors.textPrimary },
-  input: { padding: 12, minHeight: 48, borderWidth: 1, borderColor: THEME.colors.border, borderRadius: 10, color: THEME.colors.textPrimary },
-  footer: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12, backgroundColor: 'white', borderTopWidth: 1, borderTopColor: THEME.colors.border },
-  reward: { fontSize: 20, fontWeight: '800', color: THEME.colors.primary },
-  muted: { fontSize: 12, color: THEME.colors.textSecondary },
+  backButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { fontSize: 17, fontWeight: '800', color: '#211A35' },
+  shareButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  scrollContent: { padding: 16, gap: 14 },
+  heroCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 16, borderWidth: 1, borderColor: '#ECE8F3', gap: 12 },
+  heroTopRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  heroLogo: { width: 52, height: 52, borderRadius: 14, backgroundColor: '#F1F5F9' },
+  heroInfo: { flex: 1 },
+  categoryBadge: { backgroundColor: '#F3E8FF', alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginBottom: 4 },
+  categoryBadgeText: { color: '#7C3AED', fontSize: 9.5, fontWeight: '800' },
+  heroTitle: { fontSize: 16, fontWeight: '900', color: '#211A35' },
+  heroDesc: { fontSize: 12.5, color: '#475569', lineHeight: 18 },
+  heroRewardStrip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8F7FC', borderRadius: 14, padding: 12 },
+  rewardSubtext: { fontSize: 10, fontWeight: '800', color: '#716A80', letterSpacing: 0.5 },
+  rewardBoldText: { fontSize: 16, fontWeight: '900', color: '#059669', marginTop: 2 },
+  timeTag: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  timeTagText: { fontSize: 11.5, fontWeight: '600', color: '#716A80' },
+  heroActionRow: { flexDirection: 'row', gap: 10 },
+  startBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#7C3AED', paddingVertical: 12, borderRadius: 14 },
+  startBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  proofBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#F5F3FF', borderWidth: 1, borderColor: '#DDD6FE', paddingVertical: 12, borderRadius: 14 },
+  proofBtnText: { color: '#7C3AED', fontSize: 13, fontWeight: '800' },
+  cardSection: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 16, borderWidth: 1, borderColor: '#ECE8F3', gap: 12 },
+  sectionTitle: { fontSize: 15, fontWeight: '900', color: '#211A35' },
+  stepsList: { gap: 10 },
+  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  stepNum: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  stepNumText: { fontSize: 11, fontWeight: '800', color: '#475569' },
+  stepDesc: { flex: 1, fontSize: 12.5, color: '#334155', lineHeight: 18 },
+  termsList: { gap: 8 },
+  termRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  termText: { flex: 1, fontSize: 12, color: '#475569', lineHeight: 17 },
+  formContainer: { gap: 10 },
+  inputLabel: { fontSize: 12, fontWeight: '700', color: '#334155', marginTop: 4 },
+  textInput: { backgroundColor: '#F8F7FC', borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13, color: '#211A35' },
+  textArea: { height: 70, textAlignVertical: 'top' },
+  submitProofBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#7C3AED', paddingVertical: 12, borderRadius: 14, marginTop: 6 },
+  submitProofBtnDisabled: { backgroundColor: '#CBD5E1' },
+  submitProofBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  statusBox: { borderRadius: 14, padding: 14, alignItems: 'center', borderWidth: 1, gap: 6 },
+  statusPending: { backgroundColor: '#FEFCE8', borderColor: '#FDE68A' },
+  statusApproved: { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+  statusRejected: { backgroundColor: '#FEF2F2', borderColor: '#FECACA' },
+  statusTitle: { fontSize: 14, fontWeight: '800', color: '#211A35', textAlign: 'center' },
+  statusDesc: { fontSize: 12, color: '#475569', textAlign: 'center', lineHeight: 17 },
 });
-
-export default OfferDetailsScreen;

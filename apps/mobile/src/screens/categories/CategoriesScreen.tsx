@@ -1,55 +1,54 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { appAlert } from '../../utils/feedback';
 import {
+  Dimensions,
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  TextInput,
+  Image,
+  Linking,
   ActivityIndicator,
   RefreshControl,
-  Image,
-  Share,
-  Alert,
-  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
-  Search,
   Gift,
-  Share2,
   ExternalLink,
-  ChevronRight,
-  Coins,
+  UploadCloud,
+  Clock,
   ShieldCheck,
-  Tag,
+  AlertCircle,
 } from 'lucide-react-native';
-import { Category, Offer } from '@adpayon/shared';
-import { Card } from '../../components/ui/Card';
-import { Header } from '../../components/ui/Header';
-import { THEME } from '../../constants/theme';
+import { Category, Offer, SponsoredBannerItem } from '@adpayon/shared';
 import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
 import { getCategoriesApi } from '../../services/api/category.api';
-import { getOffersApi, generateOfferShareLinkApi } from '../../services/api/offer.api';
+import { getOffersApi, startOffer18ClickApi } from '../../services/api/offer.api';
+import { getSponsoredBannersApi } from '../../services/api/features.api';
+import { openBannerDestination } from '../../utils/bannerNavigation';
+import { PhotoBannerCard } from '../../components/home/PhotoBannerCard';
 import { RootStackParamList, MainTabParamList } from '../../navigation/types';
+import { useWalletStore } from '../../store/walletStore';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 export const CategoriesScreen: React.FC = () => {
   const navigation = useNavigation<NavigationProp>();
-  const route = useRoute<RouteProp<MainTabParamList, 'Categories'>>();
-  const bottomSpacing = useBottomTabSpacing();
+  const route = useRoute<RouteProp<MainTabParamList, 'Offers'>>();
+  const bottomSpacing = useBottomTabSpacing() + 30;
+  const { availablePoints } = useWalletStore();
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [banners, setBanners] = useState<SponsoredBannerItem[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
-  const [error, setError] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [sharingOfferId, setSharingOfferId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [clickingOfferId, setClickingOfferId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setError('');
@@ -58,12 +57,16 @@ export const CategoriesScreen: React.FC = () => {
         getCategoriesApi(),
         getOffersApi(),
       ]);
-      if (!catRes.success || !offersRes.success || !Array.isArray(catRes.data) || !Array.isArray(offersRes.data)) throw new Error('Invalid categories or offers response.');
-      setCategories(catRes.data);
-      setOffers(offersRes.data);
+      if (catRes.success && Array.isArray(catRes.data)) setCategories(catRes.data);
+      if (offersRes.success && Array.isArray(offersRes.data)) {
+        setOffers(offersRes.data);
+      } else {
+        setOffers([]);
+      }
+      setBanners([]);
     } catch (err: any) {
-      setError(err.message || 'Unable to load offers.');
-      setCategories([]); setOffers([]);
+      setError(err.message || 'Unable to load offers from server.');
+      setOffers([]);
     } finally {
       setIsLoading(false);
       setRefreshing(false);
@@ -74,303 +77,225 @@ export const CategoriesScreen: React.FC = () => {
     loadData();
   }, [loadData]);
 
-  // Pre-select category if routed from banner or external link
   useEffect(() => {
     if (route.params?.categoryId) {
       setSelectedCategoryId(route.params.categoryId);
     }
   }, [route.params?.categoryId]);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    loadData();
-  };
+  const filteredOffers = selectedCategoryId === 'ALL'
+    ? offers
+    : offers.filter((o) => o.categoryId === selectedCategoryId || o.categorySlug === selectedCategoryId);
 
-  const handleShareOffer = async (offer: Offer) => {
+  const handleOpenOfferLink = async (offer: Offer) => {
+    if (offer.verificationMode === 'OFFER18_TRACKED') {
+      try {
+        setClickingOfferId(offer.id);
+        const res = await startOffer18ClickApi(offer.id);
+        if (res.success && res.data?.trackingUrl) {
+          await Linking.openURL(res.data.trackingUrl);
+        } else {
+          appAlert('Tracking Error', 'Unable to generate Offer18 tracking URL.');
+        }
+      } catch (err: any) {
+        appAlert('Offer18 Tracking', err.message || 'Could not launch Offer18 link.');
+      } finally {
+        setClickingOfferId(null);
+      }
+      return;
+    }
+
+    const url = offer.completionConditions?.targetUrl;
+    if (!url || !/^https?:\/\//i.test(url)) {
+      navigation.navigate('OfferDetails', { offerId: offer.id });
+      return;
+    }
     try {
-      setSharingOfferId(offer.id);
-      const res = await generateOfferShareLinkApi(offer.id);
-      const shareUrl = res.data?.shareUrl;
-      const refCode = res.data?.referralCode;
-
-      if (!shareUrl) {
-        Alert.alert('Error', 'Unable to generate share link at this time.');
-        return;
-      }
-
-      const message = `${offer.content?.marketingMessage || offer.title}\n\n${shareUrl}`;
-
-      await Share.share({
-        title: offer.title,
-        message,
-        url: shareUrl,
-      });
-    } catch (err: any) {
-      // User cancelled or error
-      if (err.message && !err.message.includes('dismissed')) {
-        Alert.alert('Share', err.message || 'Could not complete sharing.');
-      }
-    } finally {
-      setSharingOfferId(null);
+      await Linking.openURL(url);
+    } catch {
+      appAlert('Notice', 'Cannot open link directly.');
     }
   };
 
-  const filteredOffers = useMemo(() => {
-    return offers.filter((o) => {
-      const matchesCategory =
-        selectedCategoryId === 'ALL' || o.categoryId === selectedCategoryId;
-      const matchesSearch =
-        o.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        o.description.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesCategory && matchesSearch;
-    });
-  }, [offers, selectedCategoryId, searchQuery]);
-
-  const categoryMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const c of categories) {
-      map.set(c.id, c.name);
-    }
-    return map;
-  }, [categories]);
+  const topBanner = banners[0];
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
-      <Header
-        title="Task Hub"
-        subtitle="Explore verified partner offers & earn reward points"
-      />
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.headerTitle}>Offers & Tasks</Text>
+          <Text style={styles.headerSubtitle}>Verified brands • बड़े rewards कमाएं</Text>
+        </View>
+
+        <View style={styles.coinChip}>
+          <View style={styles.coinIconBadge}>
+            <Text style={styles.coinIconText}>A</Text>
+          </View>
+          <Text style={styles.coinAmount}>{availablePoints.toLocaleString()}</Text>
+        </View>
+      </View>
 
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomSpacing }]}
-        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={THEME.colors.primary}
-          />
+          <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadData(); }} tintColor="#7C3AED" />
         }
       >
-        {/* Search Bar */}
-        <View style={styles.searchContainer}>
-          <Search size={18} color={THEME.colors.textSecondary} style={styles.searchIcon} />
-          <TextInput
-            placeholder="Search offers by name or keyword..."
-            placeholderTextColor={THEME.colors.textMuted}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            style={styles.searchInput}
-          />
-        </View>
+        {/* Dynamic Offers Photo Banner */}
+        {topBanner && (
+          <View style={{ marginHorizontal: 16, marginTop: 12 }}>
+            <PhotoBannerCard
+              banner={topBanner}
+              width={Dimensions.get('window').width - 32}
+              aspectRatio={2}
+              onPress={() => openBannerDestination(navigation, topBanner)}
+            />
+          </View>
+        )}
 
-        {/* Categories Horizontal Scroller */}
-        <View style={styles.categoriesSection}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.categoryPillsContainer}
+        {/* Purple Promotional Card */}
+        <View style={styles.purpleBanner}>
+          <View style={styles.purpleBannerContent}>
+            <Text style={styles.purpleBannerTitle}>Offers से बड़े Rewards कमाएं</Text>
+            <Text style={styles.purpleBannerDesc}>
+              Verified brands · Points कमाएं
+            </Text>
+          </View>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => loadData()}
+            style={styles.myOffersButton}
           >
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => setSelectedCategoryId('ALL')}
-              style={[
-                styles.categoryPill,
-                selectedCategoryId === 'ALL' && styles.categoryPillActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.categoryPillText,
-                  selectedCategoryId === 'ALL' && styles.categoryPillTextActive,
-                ]}
-              >
-                All Offers ({offers.length})
-              </Text>
-            </TouchableOpacity>
-
-            {categories.map((cat) => {
-              const count = offers.filter((o) => o.categoryId === cat.id).length;
-              const isSelected = selectedCategoryId === cat.id;
-              return (
-                <TouchableOpacity
-                  key={cat.id}
-                  activeOpacity={0.7}
-                  onPress={() => setSelectedCategoryId(cat.id)}
-                  style={[styles.categoryPill, isSelected && styles.categoryPillActive]}
-                >
-                  {cat.icon ? <Text style={styles.categoryIcon}>{cat.icon}</Text> : null}
-                  <Text
-                    style={[
-                      styles.categoryPillText,
-                      isSelected && styles.categoryPillTextActive,
-                    ]}
-                  >
-                    {cat.name} ({count})
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+            <Text style={styles.myOffersButtonText}>↻ Refresh</Text>
+          </TouchableOpacity>
         </View>
 
-        {/* Informational Banner */}
-        <Card variant="glass" style={styles.infoBanner}>
-          <View style={styles.infoRow}>
-            <ShieldCheck size={20} color={THEME.colors.emerald} style={{ marginRight: 8 }} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.infoTitle}>Verified Partner Offers</Text>
-              <Text style={styles.infoText}>
-                1,000 points = USD $1.00. Share with friends using your signed link. Points credit upon verified task completion.
-              </Text>
-            </View>
-          </View>
-        </Card>
-
-        {!!error && <TouchableOpacity accessibilityRole="button" onPress={loadData} style={{ padding: 16 }}><Text style={{ color: THEME.colors.danger }}>{error} · Tap to retry</Text></TouchableOpacity>}
-        {/* Offers Listing */}
-        <View style={styles.offersSection}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>
-              {selectedCategoryId === 'ALL'
-                ? 'Available Offers'
-                : categoryMap.get(selectedCategoryId) || 'Offers'}
+        {/* Dynamic Category Filter Pills */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => setSelectedCategoryId('ALL')}
+            style={[styles.filterPill, selectedCategoryId === 'ALL' && styles.filterPillActive]}
+          >
+            <Text style={[styles.filterPillText, selectedCategoryId === 'ALL' && styles.filterPillTextActive]}>
+              All
             </Text>
-            <Text style={styles.sectionSub}>
-              {filteredOffers.length} {filteredOffers.length === 1 ? 'offer' : 'offers'} available
-            </Text>
-          </View>
+          </TouchableOpacity>
+          {categories.map((cat) => {
+            const isSelected = selectedCategoryId === cat.id || selectedCategoryId === cat.slug;
+            return (
+              <TouchableOpacity
+                key={cat.id}
+                activeOpacity={0.8}
+                onPress={() => setSelectedCategoryId(cat.id)}
+                style={[styles.filterPill, isSelected && styles.filterPillActive]}
+              >
+                <Text style={[styles.filterPillText, isSelected && styles.filterPillTextActive]}>
+                  {cat.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
+        {/* Offers List */}
+        <View style={styles.offersContainer}>
           {isLoading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={THEME.colors.primary} />
-              <Text style={styles.loadingText}>Loading partner offers...</Text>
+            <ActivityIndicator size="small" color="#7C3AED" style={{ marginVertical: 30 }} />
+          ) : error ? (
+            <View style={styles.emptyBox}>
+              <AlertCircle size={24} color="#EF4444" />
+              <Text style={styles.emptyTitle}>Offers load नहीं हो सके</Text>
+              <Text style={styles.emptyDesc}>{error}</Text>
             </View>
           ) : filteredOffers.length === 0 ? (
-            <Card variant="default" style={styles.emptyCard}>
-              <Gift size={36} color={THEME.colors.textMuted} />
-              <Text style={styles.emptyTitle}>No Offers Found</Text>
-              <Text style={styles.emptySub}>
-                There are currently no active offers matching your filter. Please check back soon!
-              </Text>
-            </Card>
+            <View style={styles.emptyBox}>
+              <Gift size={28} color="#94A3B8" />
+              <Text style={styles.emptyTitle}>कोई Published Offer उपलब्ध नहीं है</Text>
+              <Text style={styles.emptyDesc}>Admin द्वारा publish किए गए offers यहाँ दिखेंगे।</Text>
+            </View>
           ) : (
-            filteredOffers.map((offer) => {
-              const usdValue = (offer.rewardPoints * 0.001).toFixed(2);
-              const catName = categoryMap.get(offer.categoryId) || 'Offer';
-              const isSharing = sharingOfferId === offer.id;
+            filteredOffers.map((item) => {
+              const pts = item.rewardPoints || 0;
+              const isOffer18 = item.verificationMode === 'OFFER18_TRACKED';
+              const logoUri = item.content?.logoUrl || item.bannerUrl || item.images?.[0];
 
               return (
                 <TouchableOpacity
-                  key={offer.id}
-                  activeOpacity={0.92}
-                  onPress={() =>
-                    navigation.navigate('OfferDetails', { offerId: offer.id, slug: offer.slug })
-                  }
-                  style={styles.offerCardWrapper}
+                  key={item.id}
+                  activeOpacity={0.9}
+                  onPress={() => navigation.navigate('OfferDetails', { offerId: item.id })}
+                  style={styles.offerCard}
                 >
-                  <Card variant="default" style={styles.offerCard}>
-                    {/* Banner Image if present */}
-                    {offer.bannerUrl ? (
-                      <View style={styles.bannerContainer}>
-                        <Image
-                          source={{ uri: offer.bannerUrl }}
-                          style={styles.bannerImage}
-                          resizeMode="cover"
-                        />
+                  <View style={styles.cardTopRow}>
+                    {logoUri ? (
+                      <Image source={{ uri: logoUri }} style={styles.offerLogo} />
+                    ) : (
+                      <View style={[styles.offerLogo, { alignItems: 'center', justifyContent: 'center' }]}>
+                        <Gift size={20} color="#7C3AED" />
                       </View>
-                    ) : null}
-
-                    <View style={styles.cardContent}>
-                      {/* Top Row: Category & Reward */}
-                      <View style={styles.topRow}>
-                        <View style={styles.catBadge}>
-                          <Tag size={12} color={THEME.colors.primary} style={{ marginRight: 4 }} />
-                          <Text style={styles.catBadgeText}>{catName}</Text>
-                        </View>
-
-                        <View style={styles.rewardBadge}>
-                          <Coins size={14} color="#D97706" style={{ marginRight: 4 }} />
-                          <Text style={styles.rewardPoints}>
-                            {offer.rewardPoints.toLocaleString()} pts
+                    )}
+                    <View style={styles.offerHeaderInfo}>
+                      <View style={styles.titleBadgeRow}>
+                        <Text style={styles.offerTitle} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                        <View style={[styles.modeTag, isOffer18 ? styles.modeTagO18 : styles.modeTagManual]}>
+                          <Text style={[styles.modeTagText, isOffer18 ? styles.modeTagTextO18 : styles.modeTagTextManual]}>
+                            {isOffer18 ? 'AUTO TRACKED' : 'MANUAL PROOF'}
                           </Text>
-                          <Text style={styles.rewardRupees}>(${usdValue} USD)</Text>
                         </View>
                       </View>
-
-                      {/* Header Row: Logo & Title */}
-                      <View style={styles.offerHeaderRow}>
-                        {offer.content?.logoUrl ? (
-                          <Image
-                            source={{ uri: offer.content.logoUrl }}
-                            style={styles.offerLogo}
-                            resizeMode="contain"
-                          />
-                        ) : (
-                          <View style={styles.offerLogoPlaceholder}>
-                            <Gift size={20} color={THEME.colors.primary} />
-                          </View>
-                        )}
-                        <View style={styles.offerHeaderInfo}>
-                          <Text style={styles.offerTitle} numberOfLines={2}>
-                            {offer.title}
-                          </Text>
-                          {!!offer.description && (
-                            <Text numberOfLines={2} style={styles.offerDesc}>
-                              {offer.description}
-                            </Text>
-                          )}
-                        </View>
-                      </View>
-
-                      {/* Benefits Checklist (BankSathi reference) */}
-                      {offer.content?.benefits && offer.content.benefits.length > 0 && (
-                        <View style={styles.benefitsContainer}>
-                          {offer.content.benefits.slice(0, 3).map((benefit, i) => (
-                            <View key={i} style={styles.benefitRow}>
-                              <Text style={styles.benefitCheck}>✓</Text>
-                              <Text numberOfLines={1} style={styles.benefitText}>
-                                {benefit}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-                      )}
-
-                      {/* Actions Row */}
-                      <View style={styles.actionsRow}>
-                        <TouchableOpacity
-                          activeOpacity={0.8}
-                          onPress={(e) => {
-                            e.stopPropagation?.();
-                            handleShareOffer(offer);
-                          }}
-                          disabled={isSharing}
-                          style={styles.shareBtn}
-                        >
-                          {isSharing ? (
-                            <ActivityIndicator size="small" color={THEME.colors.primary} />
-                          ) : (
-                            <>
-                              <Share2 size={16} color={THEME.colors.primary} />
-                              <Text style={styles.shareBtnText}>Share & Refer</Text>
-                            </>
-                          )}
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          activeOpacity={0.8}
-                          onPress={() =>
-                            navigation.navigate('OfferDetails', { offerId: offer.id, slug: offer.slug })
-                          }
-                          style={styles.detailsBtn}
-                        >
-                          <Text style={styles.detailsBtnText}>View Details</Text>
-                          <ChevronRight size={16} color="#FFFFFF" />
-                        </TouchableOpacity>
-                      </View>
+                      <Text style={styles.offerShortDesc} numberOfLines={2}>
+                        {item.description}
+                      </Text>
                     </View>
-                  </Card>
+                  </View>
+
+                  <View style={styles.rewardStrip}>
+                    <View style={styles.rewardCol}>
+                      <Text style={styles.rewardAmountText}>{pts.toLocaleString()} Points</Text>
+                    </View>
+                    <View style={styles.timeBadge}>
+                      <Clock size={12} color="#716A80" />
+                      <Text style={styles.timeText}>
+                        {isOffer18 ? 'S2S Auto Verify' : 'Admin Review'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.actionsRow}>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      disabled={clickingOfferId === item.id}
+                      onPress={() => handleOpenOfferLink(item)}
+                      style={styles.startOfferBtn}
+                    >
+                      <Text style={styles.startOfferBtnText}>
+                        {clickingOfferId === item.id ? 'Opening...' : 'Offer शुरू करें'}
+                      </Text>
+                      <ExternalLink size={14} color="#7C3AED" />
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      activeOpacity={0.88}
+                      onPress={() => navigation.navigate('OfferDetails', { offerId: item.id })}
+                      style={styles.uploadProofBtn}
+                    >
+                      {isOffer18 ? (
+                        <>
+                          <ShieldCheck size={14} color="#FFFFFF" />
+                          <Text style={styles.uploadProofBtnText}>Details & Status</Text>
+                        </>
+                      ) : (
+                        <>
+                          <UploadCloud size={14} color="#FFFFFF" />
+                          <Text style={styles.uploadProofBtnText}>Upload Proof</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  </View>
                 </TouchableOpacity>
               );
             })
@@ -382,284 +307,108 @@ export const CategoriesScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: THEME.colors.background,
-  },
-  scrollContent: {
+  container: { flex: 1, backgroundColor: '#F8F7FC' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
-  searchContainer: {
+  headerTitle: { fontSize: 18, fontWeight: '900', color: '#211A35' },
+  headerSubtitle: { fontSize: 11.5, color: '#716A80', fontWeight: '500', marginTop: 1 },
+  coinChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: THEME.colors.surface,
-    borderRadius: 12,
+    backgroundColor: '#FEFCE8',
     borderWidth: 1,
-    borderColor: THEME.colors.border,
-    paddingHorizontal: 12,
-    height: 44,
-    marginBottom: 12,
-  },
-  searchIcon: {
-    marginRight: 8,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: THEME.colors.textPrimary,
-    paddingVertical: 0,
-  },
-  categoriesSection: {
-    marginBottom: 16,
-  },
-  categoryPillsContainer: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 4,
-  },
-  categoryPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    borderColor: '#FDE68A',
     borderRadius: 20,
-    backgroundColor: THEME.colors.surface,
-    borderWidth: 1,
-    borderColor: THEME.colors.border,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    gap: 6,
   },
-  categoryPillActive: {
-    backgroundColor: THEME.colors.primary,
-    borderColor: THEME.colors.primary,
-  },
-  categoryIcon: {
-    fontSize: 14,
-    marginRight: 6,
-  },
-  categoryPillText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: THEME.colors.textSecondary,
-  },
-  categoryPillTextActive: {
-    color: '#FFFFFF',
-  },
-  infoBanner: {
-    padding: 12,
-    marginBottom: 16,
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
-    borderColor: 'rgba(16, 185, 129, 0.25)',
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  infoTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: THEME.colors.textPrimary,
-  },
-  infoText: {
-    fontSize: 11,
-    color: THEME.colors.textSecondary,
-    marginTop: 2,
-    lineHeight: 15,
-  },
-  offersSection: {
-    marginBottom: 20,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: THEME.colors.textPrimary,
-  },
-  sectionSub: {
-    fontSize: 12,
-    color: THEME.colors.textMuted,
-  },
-  offerCardWrapper: {
-    marginBottom: 12,
-  },
+  coinIconBadge: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#FACC15', alignItems: 'center', justifyContent: 'center' },
+  coinIconText: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
+  coinAmount: { fontSize: 14, fontWeight: '800', color: '#211A35' },
+  scrollContent: { padding: 16, gap: 14 },
+  sponsoredCard: { backgroundColor: '#F3E8FF', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#DDD6FE' },
+  sponsoredTag: { backgroundColor: '#7C3AED', alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, marginBottom: 6 },
+  sponsoredTagText: { color: '#FFFFFF', fontSize: 8.5, fontWeight: '900', letterSpacing: 0.5 },
+  sponsoredTitle: { fontSize: 15, fontWeight: '800', color: '#1E1B4B' },
+  sponsoredSubtitle: { fontSize: 11.5, color: '#6B21A8', marginTop: 2 },
+  purpleBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#7C3AED', borderRadius: 16, padding: 14 },
+  purpleBannerContent: { flex: 1 },
+  purpleBannerTitle: { fontSize: 15, fontWeight: '900', color: '#FFFFFF' },
+  purpleBannerDesc: { fontSize: 11, color: '#E9D5FF', marginTop: 2 },
+  myOffersButton: { backgroundColor: '#FFFFFF', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, marginLeft: 10 },
+  myOffersButtonText: { fontSize: 12, fontWeight: '800', color: '#7C3AED' },
+  filterRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
+  filterPill: { backgroundColor: '#FFFFFF', paddingVertical: 7, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: '#ECE8F3' },
+  filterPillActive: { backgroundColor: '#7C3AED', borderColor: '#7C3AED' },
+  filterPillText: { fontSize: 12.5, fontWeight: '600', color: '#716A80' },
+  filterPillTextActive: { color: '#FFFFFF', fontWeight: '800' },
+  offersContainer: { gap: 12 },
+  emptyBox: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 28, alignItems: 'center', borderWidth: 1, borderColor: '#ECE8F3', gap: 6 },
+  emptyTitle: { fontSize: 14, fontWeight: '800', color: '#211A35' },
+  emptyDesc: { fontSize: 12, color: '#716A80', textAlign: 'center' },
   offerCard: {
-    padding: 0,
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
-  bannerContainer: {
-    height: 120,
-    width: '100%',
-    overflow: 'hidden',
-    backgroundColor: THEME.colors.surfaceSubtle,
-  },
-  bannerImage: {
-    width: '100%',
-    height: '100%',
-  },
-  cardContent: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
     padding: 14,
-  },
-  topRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  catBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: 'rgba(220, 38, 38, 0.08)',
-  },
-  catBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: THEME.colors.primary,
-  },
-  rewardBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FEF3C7',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  rewardPoints: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#92400E',
-    marginRight: 4,
-  },
-  rewardRupees: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#065F46',
-  },
-  offerHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginVertical: 8,
-  },
-  offerLogo: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: '#F3F4F6',
-  },
-  offerLogoPlaceholder: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: 'rgba(220, 38, 38, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  offerHeaderInfo: {
-    flex: 1,
-  },
-  offerTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: THEME.colors.textPrimary,
-    marginBottom: 2,
-  },
-  offerDesc: {
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-    lineHeight: 16,
-  },
-  benefitsContainer: {
-    backgroundColor: '#F9FAFB',
-    borderRadius: 8,
-    padding: 8,
-    marginVertical: 8,
-    gap: 4,
-  },
-  benefitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  benefitCheck: {
-    color: '#059669',
-    fontWeight: '800',
-    fontSize: 12,
-  },
-  benefitText: {
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-    flex: 1,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 4,
-  },
-  shareBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 38,
-    borderRadius: 8,
     borderWidth: 1,
-    borderColor: THEME.colors.primary,
-    backgroundColor: 'rgba(220, 38, 38, 0.04)',
+    borderColor: '#ECE8F3',
+    shadowColor: '#211A35',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+    gap: 12,
   },
-  shareBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: THEME.colors.primary,
-  },
-  detailsBtn: {
+  cardTopRow: { flexDirection: 'row', gap: 12 },
+  offerLogo: { width: 46, height: 46, borderRadius: 12, backgroundColor: '#F1F5F9' },
+  offerHeaderInfo: { flex: 1 },
+  titleBadgeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  offerTitle: { flex: 1, fontSize: 14.5, fontWeight: '800', color: '#211A35' },
+  modeTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
+  modeTagO18: { backgroundColor: '#E0E7FF' },
+  modeTagManual: { backgroundColor: '#FEF3C7' },
+  modeTagText: { fontSize: 8.5, fontWeight: '900' },
+  modeTagTextO18: { color: '#4338CA' },
+  modeTagTextManual: { color: '#211A35' },
+  offerShortDesc: { fontSize: 11.5, color: '#716A80', marginTop: 3, lineHeight: 16 },
+  rewardStrip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8F7FC', borderRadius: 12, paddingVertical: 8, paddingHorizontal: 12 },
+  rewardCol: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  rewardAmountText: { fontSize: 16, fontWeight: '900', color: '#059669' },
+  rewardPointsText: { fontSize: 12, fontWeight: '700', color: '#10B981' },
+  timeBadge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  timeText: { fontSize: 11, color: '#716A80', fontWeight: '600' },
+  actionsRow: { flexDirection: 'row', gap: 10 },
+  startOfferBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    height: 38,
-    borderRadius: 8,
-    backgroundColor: THEME.colors.primary,
+    gap: 6,
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    paddingVertical: 10,
+    borderRadius: 12,
   },
-  detailsBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  loadingContainer: {
-    paddingVertical: 40,
+  startOfferBtnText: { color: '#7C3AED', fontSize: 12.5, fontWeight: '800' },
+  uploadProofBtn: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#7C3AED',
+    paddingVertical: 10,
+    borderRadius: 12,
   },
-  loadingText: {
-    fontSize: 13,
-    color: THEME.colors.textSecondary,
-    marginTop: 8,
-  },
-  emptyCard: {
-    padding: 30,
-    alignItems: 'center',
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: THEME.colors.textPrimary,
-    marginTop: 10,
-  },
-  emptySub: {
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 4,
-    lineHeight: 16,
-  },
+  uploadProofBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' },
 });
-export default CategoriesScreen;

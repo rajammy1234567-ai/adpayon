@@ -61,12 +61,45 @@ export async function generateOfferShareLinkApi(
 
 export async function completeOfferApi(
   offerId: string,
-  body?: { proofUrl?: string; proofFileId?: string; completionCode?: string; notes?: string }
+  body?: {
+    proofUrl?: string;
+    proofFileId?: string;
+    proofFiles?: Array<{ fileId: string; url: string }>;
+    completionCode?: string;
+    notes?: string;
+  }
 ): Promise<OfferCompletionResponse> {
   return apiClient<OfferCompletionResponse>(`/offers/${encodeURIComponent(offerId)}/complete`, {
     method: 'POST',
     body: body ? JSON.stringify(body) : undefined,
     headers: { 'Content-Type': 'application/json' },
+    requiresAuth: true,
+  });
+}
+
+export async function startOffer18ClickApi(offerId: string) {
+  return apiClient<{
+    success: boolean;
+    data: { clickId: string; trackingUrl: string; status: string };
+  }>(`/offers/${encodeURIComponent(offerId)}/offer18/click`, {
+    method: 'POST',
+    requiresAuth: true,
+  });
+}
+
+export async function getOffer18StatusApi(offerId: string) {
+  return apiClient<{
+    success: boolean;
+    data: {
+      clickId: string;
+      status: 'CLICKED' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+      rewardCoins: number;
+      approvedAt?: string;
+      cancelledAt?: string;
+      updatedAt?: string;
+    } | null;
+  }>(`/offers/${encodeURIComponent(offerId)}/offer18/status`, {
+    method: 'GET',
     requiresAuth: true,
   });
 }

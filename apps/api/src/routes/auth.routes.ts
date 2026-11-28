@@ -7,6 +7,7 @@ import {
   refresh,
   logout,
   getProfile,
+  updateProfile,
   getDevOtpEndpoint,
   startClientDemoReview,
 } from '../controllers/auth.controller';
@@ -28,6 +29,7 @@ authRouter.post('/auth/client-staging/demo-enroll', authRateLimiter, startClient
 
 // Protected User Profile
 authRouter.get('/auth/me', requireAuth, getProfile);
+authRouter.patch('/users/profile', requireAuth, updateProfile);
 
 // Development Loopback OTP Inspection (only active in development)
 authRouter.get('/dev/otp/:mobile', getDevOtpEndpoint);

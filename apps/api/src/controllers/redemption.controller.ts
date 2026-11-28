@@ -7,7 +7,7 @@ import { convertRedemption, signQuote, Quote } from '../services/wallet/redempti
 export async function getRedemptionOptions(_req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const p = await RedemptionPolicy.findOne({ key: 'wallet' }).lean();
-    res.json({ success: true, data: { pointsPerRupee: 10, minWithdrawalPaise: 5000, usdEnabled: !!p?.usdEnabled, paisePerUsd: p?.paisePerUsd || null, usdInstructions: p?.usdInstructions || '', version: p?.version || 1, settlement: 'MANUAL_REVIEW' } });
+    res.json({ success: true, data: { pointsPerRupee: 100, coinsPerRupee: 100, minWithdrawalCoins: 5000, minWithdrawalPaise: 5000, usdEnabled: !!p?.usdEnabled, paisePerUsd: p?.paisePerUsd || null, usdInstructions: p?.usdInstructions || '', version: p?.version || 1, settlement: 'MANUAL_REVIEW' } });
   } catch { res.status(500).json({ success: false, error: { message: 'Unable to load redemption settings.' } }); }
 }
 export async function createRedemptionQuote(req: AuthenticatedRequest, res: Response): Promise<void> {

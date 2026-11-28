@@ -25,3 +25,5 @@ export * from './PlayEarn';
 export * from './VideoContent';
 export * from './ShoppingMerchant';
 export * from './CashbackClaim';
+export * from './AppConfig';
+export * from './Offer18Click';
