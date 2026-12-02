@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { AdConfig, IAdConfig, AdminAuditLog, OFFICIAL_GOOGLE_TEST_AD_UNITS } from '../models';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
+import { isDemoAdminUser } from '../services/stagingDemoAdmin';
 
 const adMobAppIdRegex = /^ca-app-pub-\d{16}~\d{10}$/;
 const adMobUnitIdRegex = /^ca-app-pub-\d{16}\/\d{10}$/;
@@ -156,6 +157,29 @@ export async function updateAdminAdConfig(req: AuthenticatedRequest, res: Respon
 
   const cfg = await getOrCreateAdConfig();
   const data = parsed.data;
+
+  if (isDemoAdminUser(req.user)) {
+    if (data.adsEnabled === true) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN_DEMO_RESTRICTED',
+          message: 'Activating actual Google Ads is restricted to full administrators.',
+        },
+      });
+      return;
+    }
+    if (data.units) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN_DEMO_RESTRICTED',
+          message: 'Modifying AdMob App or Unit IDs is restricted to full administrators.',
+        },
+      });
+      return;
+    }
+  }
 
   if (typeof data.adsEnabled === 'boolean') cfg.adsEnabled = data.adsEnabled;
   if (typeof data.testPreviewMode === 'boolean') cfg.testPreviewMode = data.testPreviewMode;

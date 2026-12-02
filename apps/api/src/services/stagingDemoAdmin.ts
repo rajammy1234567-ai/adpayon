@@ -56,59 +56,107 @@ export function isClientDemoPasswordOnlyAllowed(
   );
 }
 
+const DEMO_ADMIN_ALLOWED_GET_PATTERNS: RegExp[] = [
+  /^\/admin\/auth\/me$/,
+  /^\/admin\/metrics$/,
+  /^\/admin\/users$/,
+  /^\/admin\/campaigns(\/[a-zA-Z0-9_-]+)?$/,
+  /^\/admin\/tasks(\/completions|\/[a-zA-Z0-9_-]+)?$/,
+  /^\/admin\/categories$/,
+  /^\/admin\/offers(\/[a-zA-Z0-9_-]+)?$/,
+  /^\/admin\/offer-submissions$/,
+  /^\/admin\/offer18\/offers$/,
+  /^\/admin\/news$/,
+  /^\/admin\/videos$/,
+  /^\/admin\/banners$/,
+  /^\/admin\/shopping\/(merchants|claims)$/,
+  /^\/admin\/play-earn\/(configs|attempts)$/,
+  /^\/admin\/attendance\/records$/,
+  /^\/admin\/referrals\/(overview|users|ledger|policy)$/,
+  /^\/admin\/referrals\/users\/[a-zA-Z0-9_-]+\/network$/,
+  /^\/admin\/withdrawals$/,
+  /^\/admin\/redemption-policy$/,
+  /^\/admin\/ads\/config$/,
+  /^\/admin\/config$/,
+];
+
+const DEMO_ADMIN_ALLOWED_MUTATIONS: Array<{ method: string; pattern: RegExp }> = [
+  // Auth
+  { method: 'POST', pattern: /^\/admin\/auth\/logout$/ },
+  // Media Uploads
+  { method: 'POST', pattern: /^\/admin\/uploads\/media$/ },
+  // Sponsored Banners & Home Top Banners
+  { method: 'POST', pattern: /^\/admin\/banners$/ },
+  { method: 'PUT', pattern: /^\/admin\/banners\/[a-zA-Z0-9_-]+$/ },
+  { method: 'DELETE', pattern: /^\/admin\/banners\/[a-zA-Z0-9_-]+$/ },
+  // Videos & Video Wall
+  { method: 'POST', pattern: /^\/admin\/videos$/ },
+  { method: 'PUT', pattern: /^\/admin\/videos\/[a-zA-Z0-9_-]+$/ },
+  { method: 'DELETE', pattern: /^\/admin\/videos\/[a-zA-Z0-9_-]+$/ },
+  // Curated News Content
+  { method: 'POST', pattern: /^\/admin\/news$/ },
+  { method: 'PATCH', pattern: /^\/admin\/news\/[a-zA-Z0-9_-]+$/ },
+  { method: 'POST', pattern: /^\/admin\/news\/[a-zA-Z0-9_-]+\/(publish|unpublish)$/ },
+  { method: 'DELETE', pattern: /^\/admin\/news\/[a-zA-Z0-9_-]+$/ },
+  // Offers & Tasks
+  { method: 'POST', pattern: /^\/admin\/offers$/ },
+  { method: 'PUT', pattern: /^\/admin\/offers\/[a-zA-Z0-9_-]+$/ },
+  { method: 'DELETE', pattern: /^\/admin\/offers\/[a-zA-Z0-9_-]+$/ },
+  { method: 'POST', pattern: /^\/admin\/offer18\/import$/ },
+  { method: 'POST', pattern: /^\/admin\/tasks$/ },
+  { method: 'PATCH', pattern: /^\/admin\/tasks\/[a-zA-Z0-9_-]+$/ },
+  { method: 'POST', pattern: /^\/admin\/tasks\/[a-zA-Z0-9_-]+\/(publish|pause|expire)$/ },
+  // Categories
+  { method: 'POST', pattern: /^\/admin\/categories$/ },
+  { method: 'PUT', pattern: /^\/admin\/categories\/[a-zA-Z0-9_-]+$/ },
+  { method: 'DELETE', pattern: /^\/admin\/categories\/[a-zA-Z0-9_-]+$/ },
+  // Campaigns (note: reveal-secret is NOT in this allowlist)
+  { method: 'POST', pattern: /^\/admin\/campaigns$/ },
+  { method: 'PATCH', pattern: /^\/admin\/campaigns\/[a-zA-Z0-9_-]+$/ },
+  // Cashback & Store Content
+  { method: 'POST', pattern: /^\/admin\/shopping\/merchants$/ },
+  { method: 'PUT', pattern: /^\/admin\/shopping\/merchants\/[a-zA-Z0-9_-]+$/ },
+  { method: 'DELETE', pattern: /^\/admin\/shopping\/merchants\/[a-zA-Z0-9_-]+$/ },
+  // Play & Earn Content
+  { method: 'PUT', pattern: /^\/admin\/play-earn\/configs\/[a-zA-Z0-9_-]+$/ },
+  // Advertisement Placeholders & Preview Settings (real Google Ads & AdMob unit mutations blocked in controller)
+  { method: 'PUT', pattern: /^\/admin\/ads\/config$/ },
+];
+
 /**
- * Enforces read/preview-only RBAC for the Client Demo Admin:
- * - Allows dashboard, users, offers, news, videos, referral network, and ad management previews (GET) + logout (POST).
- * - Blocks all DELETE actions, sensitive credentials/secrets, real payouts/reviews, audit logs, and security/policy mutations.
+ * Enforces explicit allowlist RBAC for the staging Client Demo Admin:
+ * - Allows viewing analytics, users, referrals, wallets, completions, and managing staging content
+ *   (banners, videos, news, offers, tasks, categories, campaigns, cashback, play-earn, ad placeholders).
+ * - Strictly blocks real payouts, manual wallet/reward reviews & reversals, policy changes,
+ *   API secrets, security settings, administrator management, and audit logs.
  */
 export function isDemoAdminRouteAllowed(
   method: string,
   rawPath: string
 ): { allowed: boolean; reason?: string } {
   const upperMethod = method.toUpperCase();
-  const cleanPath = rawPath.split('?')[0].replace(/^\/api(?=\/)/, '');
+  const cleanPath = rawPath.split('?')[0].replace(/^\/api(?=\/)/, '').replace(/\/+$/, '') || '/';
 
-  if (upperMethod === 'POST' && cleanPath === '/admin/auth/logout') {
-    return { allowed: true };
-  }
-
-  if (upperMethod === 'DELETE') {
-    return {
-      allowed: false,
-      reason: 'Destructive delete actions are disabled for the client demo account.',
-    };
-  }
-
-  if (cleanPath.startsWith('/admin/staging')) {
-    return {
-      allowed: false,
-      reason: 'Staging account provisioning endpoints are restricted to full administrators.',
-    };
-  }
-
-  if (cleanPath === '/admin/audit-logs' || cleanPath === '/admin/referrals/audit') {
-    return {
-      allowed: false,
-      reason: 'Security audit logs are restricted to full administrators.',
-    };
-  }
-
-  if (cleanPath.includes('/reveal-secret')) {
-    return {
-      allowed: false,
-      reason: 'Sensitive advertiser secrets are restricted to full administrators.',
-    };
-  }
-
-  // Allow all remaining GET endpoints (dashboard, users, offers, news, videos, referrals, ads preview, profile)
   if (upperMethod === 'GET') {
+    if (DEMO_ADMIN_ALLOWED_GET_PATTERNS.some((pattern) => pattern.test(cleanPath))) {
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      reason: 'This administrative resource is restricted to full administrators.',
+    };
+  }
+
+  const isAllowedMutation = DEMO_ADMIN_ALLOWED_MUTATIONS.some(
+    (entry) => entry.method === upperMethod && entry.pattern.test(cleanPath)
+  );
+  if (isAllowedMutation) {
     return { allowed: true };
   }
 
-  // Block all other mutations (payouts/withdrawals, policy/security config, ad unit changes, reversals, etc.)
   return {
     allowed: false,
-    reason: 'This action is read-only in Client Demo Preview mode. Real payouts, security settings, and mutations require a full administrator.',
+    reason: 'This action is restricted for the Client Demo Admin. Real payouts, wallet/reward approvals, policy changes, secrets, and security settings require a full administrator.',
   };
 }
 

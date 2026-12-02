@@ -10,8 +10,11 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 
 export const AdManagement: React.FC = () => {
+  const { admin } = useAuth();
+  const isDemoAdmin = Boolean(admin?.isDemoAdmin);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [config, setConfig] = useState<any>(null);
@@ -43,8 +46,7 @@ export const AdManagement: React.FC = () => {
     setMessage(null);
     setError(null);
     try {
-      const res = await api.updateAdConfig({
-        adsEnabled: config.adsEnabled,
+      const payload: Record<string, any> = {
         testPreviewMode: config.testPreviewMode,
         formats: {
           banner: Boolean(config.formats?.banner),
@@ -58,8 +60,12 @@ export const AdManagement: React.FC = () => {
         interstitialCooldownSeconds: Number(config.interstitialCooldownSeconds) || 300,
         interstitialMaxPerSession: Number(config.interstitialMaxPerSession) ?? 3,
         interstitialInitialGraceSeconds: Number(config.interstitialInitialGraceSeconds) || 180,
-        units: config.units,
-      });
+      };
+      if (!isDemoAdmin) {
+        payload.adsEnabled = config.adsEnabled;
+        payload.units = config.units;
+      }
+      const res = await api.updateAdConfig(payload);
       setConfig(res.data);
       setMessage('AdMob configuration saved with hard safety limits and audit logged.');
     } catch (err: any) {
@@ -128,13 +134,22 @@ export const AdManagement: React.FC = () => {
         <div className="space-y-6">
           {/* Global Kill Switch & Test Preview Mode */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <label className="flex items-center justify-between rounded-xl border border-obsidian-700 bg-obsidian-900 p-4 cursor-pointer">
+            <label
+              className={`flex items-center justify-between rounded-xl border border-obsidian-700 bg-obsidian-900 p-4 ${
+                isDemoAdmin ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+              }`}
+            >
               <div>
                 <div className="text-sm font-bold text-white">Global Ads Kill Switch (Live SDK)</div>
-                <div className="text-xs text-slate-400">Keep OFF until compliance remediation &amp; dev-client native build.</div>
+                <div className="text-xs text-slate-400">
+                  {isDemoAdmin
+                    ? 'Protected for full administrators. Use Test / Preview Mode for placeholder previews.'
+                    : 'Keep OFF until compliance remediation & dev-client native build.'}
+                </div>
               </div>
               <input
                 type="checkbox"
+                disabled={isDemoAdmin}
                 checked={Boolean(config.adsEnabled)}
                 onChange={(e) => setConfig({ ...config, adsEnabled: e.target.checked })}
                 className="w-5 h-5 accent-emerald-500"
@@ -286,8 +301,9 @@ export const AdManagement: React.FC = () => {
               <h2 className="text-sm font-bold text-white">Platform AdMob App &amp; Unit IDs</h2>
               <button
                 type="button"
+                disabled={isDemoAdmin}
                 onClick={resetToOfficialTestUnits}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 text-xs text-amber-300"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 text-xs text-amber-300 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Reset to Official Google Test IDs
               </button>
@@ -301,6 +317,7 @@ export const AdManagement: React.FC = () => {
                       <label className="block text-slate-400 mb-1 capitalize">{field}</label>
                       <input
                         type="text"
+                        disabled={isDemoAdmin}
                         value={config.units?.[plat]?.[field] || ''}
                         onChange={(e) =>
                           setConfig({
@@ -314,7 +331,7 @@ export const AdManagement: React.FC = () => {
                             },
                           })
                         }
-                        className="w-full rounded border border-obsidian-700 bg-obsidian-900 px-2.5 py-1.5 font-mono text-[11px] text-white"
+                        className="w-full rounded border border-obsidian-700 bg-obsidian-900 px-2.5 py-1.5 font-mono text-[11px] text-white disabled:opacity-60"
                       />
                     </div>
                   ))}
