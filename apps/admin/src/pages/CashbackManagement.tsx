@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../services/api';
+import { api, resolveMediaUrl } from '../services/api';
 import { Plus, Check, X, Eye, Loader2, Store, FileText, ExternalLink } from 'lucide-react';
 
 export const CashbackManagement: React.FC = () => {
@@ -327,7 +327,7 @@ export const CashbackManagement: React.FC = () => {
               </button>
             </div>
             <div className="max-h-[70vh] overflow-auto flex items-center justify-center bg-obsidian-950 rounded-lg p-2">
-              <img src={selectedProofUrl} alt="Receipt proof" className="max-w-full max-h-[65vh] object-contain rounded" />
+              <img src={resolveMediaUrl(selectedProofUrl)} alt="Receipt proof" className="max-w-full max-h-[65vh] object-contain rounded" />
             </div>
           </div>
         </div>

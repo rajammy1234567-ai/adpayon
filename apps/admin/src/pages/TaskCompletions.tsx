@@ -13,7 +13,7 @@ import {
   XCircle,
   Loader2,
 } from 'lucide-react';
-import { api } from '../services/api';
+import { api, resolveMediaUrl } from '../services/api';
 import { TaskCompletion, Pagination } from '../types';
 import { DataTable, Column } from '../components/common/DataTable';
 import { Badge } from '../components/common/Badge';
@@ -321,10 +321,10 @@ export const TaskCompletions: React.FC = () => {
                 <span className="text-slate-400 font-bold block">Submitted Screenshot Proof</span>
                 <div className="relative inline-block">
                   <img
-                    src={selectedCompletion.proofUrl}
+                    src={resolveMediaUrl(selectedCompletion.proofUrl)}
                     alt="Proof screenshot"
                     className="max-h-56 rounded-xl border border-obsidian-700 object-contain bg-black/40 cursor-pointer hover:border-emerald-500 transition"
-                    onClick={() => setPreviewImage(selectedCompletion.proofUrl!)}
+                    onClick={() => setPreviewImage(resolveMediaUrl(selectedCompletion.proofUrl!))}
                   />
                 </div>
               </div>

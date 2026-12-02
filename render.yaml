@@ -33,3 +33,23 @@ services:
         value: "false"
       - key: PUBLIC_OFFER_ORIGIN
         value: "https://adpayon-client-api.onrender.com"
+      - key: NEWSDATA_API_KEY
+        sync: false
+      - key: NEWSDATA_LANGUAGE
+        value: "hi,en"
+      - key: NEWSDATA_COUNTRY
+        value: "in"
+
+  - type: web
+    name: adpayon-client-admin
+    runtime: static
+    buildCommand: npm install && npm --workspace=@adpayon/admin run build
+    staticPublishPath: apps/admin/dist
+    autoDeploy: true
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: "https://adpayon-client-api.onrender.com/api"

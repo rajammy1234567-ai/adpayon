@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../services/api';
+import { api, resolveMediaUrl } from '../services/api';
 import {
   Plus,
   Edit2,
@@ -291,7 +291,7 @@ export const BannersManagement: React.FC = () => {
                 <div className="relative aspect-[2/1] bg-slate-950">
                   {isVideo ? (
                     <video
-                      src={url}
+                      src={resolveMediaUrl(url)}
                       muted
                       loop
                       controls
@@ -300,7 +300,7 @@ export const BannersManagement: React.FC = () => {
                     />
                   ) : (
                     <img
-                      src={url}
+                      src={resolveMediaUrl(url)}
                       alt={b.title || 'Banner'}
                       className="w-full h-full object-cover"
                     />
@@ -432,7 +432,7 @@ export const BannersManagement: React.FC = () => {
                   <div className="relative rounded-xl overflow-hidden border border-slate-700 bg-slate-950 aspect-[2/1] mb-2">
                     {mediaType === 'VIDEO' ? (
                       <video
-                        src={mediaUrl}
+                        src={resolveMediaUrl(mediaUrl)}
                         muted
                         loop
                         controls
@@ -440,7 +440,7 @@ export const BannersManagement: React.FC = () => {
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <img src={mediaUrl} alt="Preview" className="w-full h-full object-cover" />
+                      <img src={resolveMediaUrl(mediaUrl)} alt="Preview" className="w-full h-full object-cover" />
                     )}
                   </div>
                 ) : null}

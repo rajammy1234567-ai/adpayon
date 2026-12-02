@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { api } from '../services/api';
+import { api, resolveMediaUrl } from '../services/api';
 import { Modal } from '../components/common/Modal';
 import { Sparkles, CheckCircle2, XCircle, ExternalLink, Image as ImageIcon, Eye } from 'lucide-react';
 
@@ -156,14 +156,14 @@ export const OfferSubmissions: React.FC = () => {
                     <span className="text-[10px] uppercase font-bold text-slate-400 block">Submitted Screenshot Proof</span>
                     <div className="relative inline-block group">
                       <img
-                        src={s.proofUrl}
+                        src={resolveMediaUrl(s.proofUrl)}
                         alt="Submitted proof screenshot"
                         className="max-h-48 rounded-lg border border-obsidian-700 object-contain bg-black/40 cursor-pointer hover:border-rose-500 transition"
-                        onClick={() => setPreviewImage(s.proofUrl!)}
+                        onClick={() => setPreviewImage(resolveMediaUrl(s.proofUrl!))}
                       />
                       <button
                         type="button"
-                        onClick={() => setPreviewImage(s.proofUrl!)}
+                        onClick={() => setPreviewImage(resolveMediaUrl(s.proofUrl!))}
                         className="absolute bottom-2 right-2 bg-obsidian-950/80 hover:bg-obsidian-900 text-white px-2 py-1 rounded text-[11px] flex items-center gap-1 border border-obsidian-700"
                       >
                         <Eye className="w-3 h-3" /> View Full

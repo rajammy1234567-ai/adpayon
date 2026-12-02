@@ -11,7 +11,19 @@ import {
   Offer,
 } from '../types';
 
-const API_BASE = '/api';
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').trim().replace(/\/+$/, '');
+export const API_ORIGIN = /^https?:\/\//i.test(API_BASE) ? API_BASE.replace(/\/api$/i, '') : '';
+
+export function resolveMediaUrl(url?: string | null): string {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url) || url.startsWith('data:') || url.startsWith('blob:')) {
+    return url;
+  }
+  if (url.startsWith('/') && API_ORIGIN) {
+    return `${API_ORIGIN}${url}`;
+  }
+  return url;
+}
 
 export class ApiError extends Error {
   public code?: string;

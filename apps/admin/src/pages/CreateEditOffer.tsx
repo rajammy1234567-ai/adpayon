@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Image as ImageIcon, Loader2, Save, Trash2, Upload } from 'lucide-react';
-import { api } from '../services/api';
+import { api, resolveMediaUrl } from '../services/api';
 import { Category, OfferContent, OfferStatus } from '../types';
 
 function slugifyOfferName(name: string): string {
@@ -410,7 +410,7 @@ export const CreateEditOffer: React.FC = () => {
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 rounded-xl bg-obsidian-950 border border-obsidian-700 flex items-center justify-center overflow-hidden">
               {logoUrl ? (
-                <img src={logoUrl} alt="App Logo" className="w-full h-full object-cover" />
+                <img src={resolveMediaUrl(logoUrl)} alt="App Logo" className="w-full h-full object-cover" />
               ) : (
                 <ImageIcon className="w-6 h-6 text-slate-600" />
               )}
