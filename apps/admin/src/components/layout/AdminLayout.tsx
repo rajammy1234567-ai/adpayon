@@ -69,7 +69,9 @@ export const AdminLayout: React.FC = () => {
       highlight: true,
     },
     { to: '/news', label: 'Curated News', icon: <Newspaper className="w-5 h-5" /> },
-    { to: '/audit-logs', label: 'Audit Logs', icon: <FileText className="w-5 h-5" /> },
+    ...(!admin?.isDemoAdmin
+      ? [{ to: '/audit-logs', label: 'Audit Logs', icon: <FileText className="w-5 h-5" /> }]
+      : []),
     { to: '/profile', label: 'Admin Profile', icon: <UserCheck className="w-5 h-5" /> },
   ];
 

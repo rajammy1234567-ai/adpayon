@@ -3,7 +3,14 @@ import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { User, IUser, AdminAuditLog, AuthSecurityEvent } from '../models';
-import { verifyPassword } from '../services/passwordService';
+import { hashPassword, verifyPassword } from '../services/passwordService';
+import {
+  CLIENT_DEMO_ADMIN_EMAIL,
+  CLIENT_DEMO_ADMIN_MOBILE,
+  isClientDemoPasswordOnlyAllowed,
+  isClientStagingContext,
+  isDemoAdminUser,
+} from '../services/stagingDemoAdmin';
 import { createAndSendOtp, verifyOtpChallenge } from '../services/otpService';
 import { createAuthSession, revokeAuthSessionByToken } from '../services/tokenService';
 import { normalizeIndianMobile, sanitizeUser } from './auth.controller';
@@ -71,16 +78,29 @@ export function isStagingAdminMfaAllowed(mobile: string, dbNameOverride?: string
  */
 function sanitizeAdminProfile(user: IUser) {
   const base = sanitizeUser(user);
+  const demoAdmin = isDemoAdminUser(user);
   return {
     ...base,
-    permissions: [
-      'admin:read',
-      'admin:write',
-      'campaigns:manage',
-      'tasks:manage',
-      'tasks:review',
-      'audit:read',
-    ],
+    isDemoAdmin: demoAdmin,
+    permissions: demoAdmin
+      ? [
+          'admin:preview',
+          'dashboard:read',
+          'users:read',
+          'offers:read',
+          'news:read',
+          'videos:read',
+          'referrals:read',
+          'ads:preview',
+        ]
+      : [
+          'admin:read',
+          'admin:write',
+          'campaigns:manage',
+          'tasks:manage',
+          'tasks:review',
+          'audit:read',
+        ],
   };
 }
 
@@ -157,6 +177,33 @@ export async function loginAdmin(req: Request, res: Response): Promise<void> {
     res.status(401).json({
       success: false,
       error: { code: 'INVALID_CREDENTIALS', message: 'Invalid administrative mobile or password' },
+    });
+    return;
+  }
+
+  // 4b. Staging-only Client Demo Admin password-only login (never enabled for owner/super-admin or production)
+  if (isClientDemoPasswordOnlyAllowed(user)) {
+    const ipAddress = req.ip || '127.0.0.1';
+    const userAgent = req.headers['user-agent'] || 'AdpayonClientDemoAdmin';
+    const session = await createAuthSession(user._id, user.role, user.mobile!, userAgent, ipAddress);
+
+    await AdminAuditLog.create({
+      adminId: user._id,
+      action: 'ADMIN_DEMO_LOGIN_SUCCESS',
+      targetEntity: 'AdminSession',
+      targetId: user._id.toString(),
+      details: { ip: ipAddress, userAgent, demoPasswordOnly: true },
+      ipAddress,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: {
+        mfaRequired: false,
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
+        admin: sanitizeAdminProfile(user),
+      },
     });
     return;
   }
@@ -322,6 +369,85 @@ export async function getAdminProfile(req: AuthenticatedRequest, res: Response):
     success: true,
     data: {
       admin: sanitizeAdminProfile(user),
+    },
+  });
+}
+
+const provisionDemoAdminSchema = z.object({
+  password: z.string().min(12, 'Demo admin password must be at least 12 characters'),
+  name: z.string().trim().min(2).max(100).optional(),
+});
+
+/**
+ * POST /api/admin/staging/demo-admin
+ * Staging-only endpoint (Owner/Full Admin only) to create or rotate the designated
+ * Client Demo Admin account in adpayon_client_staging without exposing secrets in Git.
+ */
+export async function provisionStagingDemoAdmin(req: AuthenticatedRequest, res: Response): Promise<void> {
+  if (!isClientStagingContext()) {
+    res.status(403).json({
+      success: false,
+      error: { code: 'FORBIDDEN', message: 'Demo admin provisioning is strictly restricted to client_staging.' },
+    });
+    return;
+  }
+
+  const parsed = provisionDemoAdminSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', details: parsed.error.format() },
+    });
+    return;
+  }
+
+  const passwordHash = await hashPassword(parsed.data.password);
+  const displayName = parsed.data.name || 'Client Demo Reviewer (Admin)';
+
+  let demoAdmin = await User.findOne({ mobile: CLIENT_DEMO_ADMIN_MOBILE });
+  if (!demoAdmin) {
+    demoAdmin = await User.create({
+      mobile: CLIENT_DEMO_ADMIN_MOBILE,
+      email: CLIENT_DEMO_ADMIN_EMAIL,
+      name: displayName,
+      passwordHash,
+      role: 'ADMIN',
+      status: 'ACTIVE',
+      referralCode: 'ADPDEMOADM',
+      metadata: {
+        accountType: 'CLIENT_DEMO_ADMIN',
+        isDemoAdmin: true,
+        demoPasswordOnly: true,
+      },
+    });
+  } else {
+    demoAdmin.name = displayName;
+    demoAdmin.email = CLIENT_DEMO_ADMIN_EMAIL;
+    demoAdmin.passwordHash = passwordHash;
+    demoAdmin.role = 'ADMIN';
+    demoAdmin.status = 'ACTIVE';
+    demoAdmin.metadata = {
+      ...(demoAdmin.metadata || {}),
+      accountType: 'CLIENT_DEMO_ADMIN',
+      isDemoAdmin: true,
+      demoPasswordOnly: true,
+    };
+    await demoAdmin.save();
+  }
+
+  await AdminAuditLog.create({
+    adminId: req.user!._id,
+    action: 'PROVISION_STAGING_DEMO_ADMIN',
+    targetEntity: 'User',
+    targetId: demoAdmin._id.toString(),
+    details: { mobile: CLIENT_DEMO_ADMIN_MOBILE, isDemoAdmin: true },
+    ipAddress: req.ip || '127.0.0.1',
+  });
+
+  res.status(200).json({
+    success: true,
+    data: {
+      admin: sanitizeAdminProfile(demoAdmin),
     },
   });
 }

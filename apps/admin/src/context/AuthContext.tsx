@@ -10,13 +10,21 @@ interface AuthContextType {
     mobile: string,
     password: string,
     options?: { signal?: AbortSignal; timeoutMs?: number }
-  ) => Promise<{
-    mfaRequired: boolean;
-    mfaSessionToken: string;
-    maskedMobile: string;
-    message: string;
-    testOtp?: string;
-  }>;
+  ) => Promise<
+    | {
+        mfaRequired: true;
+        mfaSessionToken: string;
+        maskedMobile: string;
+        message: string;
+        testOtp?: string;
+      }
+    | {
+        mfaRequired: false;
+        accessToken: string;
+        refreshToken: string;
+        admin: AdminUser;
+      }
+  >;
   verifyMfa: (
     mfaSessionToken: string,
     otp: string,
@@ -72,6 +80,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     options?: { signal?: AbortSignal; timeoutMs?: number }
   ) => {
     const res = await api.login(mobile, password, options);
+    if (!res.data.mfaRequired && res.data.admin) {
+      setAdmin(res.data.admin);
+    }
     return res.data;
   };
 

@@ -29,7 +29,9 @@ export const AdminLogin: React.FC = () => {
 
     try {
       const data = await login(mobile.trim(), password, { timeoutMs: 15000 });
-      if (data && data.mfaRequired) {
+      if (data && data.mfaRequired === false) {
+        navigate('/');
+      } else if (data && data.mfaRequired) {
         setMfaSessionToken(data.mfaSessionToken);
         setMaskedMobile(data.maskedMobile);
         if (data.testOtp) {

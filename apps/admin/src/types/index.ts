@@ -215,6 +215,7 @@ export interface AdminUser {
   role: 'ADMIN';
   status: 'ACTIVE';
   referralCode: string;
+  isDemoAdmin?: boolean;
   permissions: string[];
 }
 

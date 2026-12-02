@@ -1,6 +1,11 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest, requireAuth } from './auth.middleware';
 import { User } from '../models';
+import {
+  isClientStagingContext,
+  isDemoAdminRouteAllowed,
+  isDemoAdminUser,
+} from '../services/stagingDemoAdmin';
 
 /**
  * Enforces strict ADMIN role verification against current database state.
@@ -45,6 +50,31 @@ async function verifyAdminRole(
       },
     });
     return;
+  }
+
+  if (isDemoAdminUser(freshUser)) {
+    if (!isClientStagingContext()) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN_DEMO_ENVIRONMENT',
+          message: 'Client demo admin accounts are strictly restricted to staging.',
+        },
+      });
+      return;
+    }
+
+    const permissionCheck = isDemoAdminRouteAllowed(req.method, req.originalUrl || req.path);
+    if (!permissionCheck.allowed) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN_DEMO_RESTRICTED',
+          message: permissionCheck.reason || 'Action restricted in client demo preview mode.',
+        },
+      });
+      return;
+    }
   }
 
   req.user = freshUser;

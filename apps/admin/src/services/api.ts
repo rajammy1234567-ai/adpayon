@@ -190,14 +190,32 @@ class ApiClient {
     password: string,
     options: { signal?: AbortSignal; timeoutMs?: number } = {}
   ) {
-    return this.request<{
+    const res = await this.request<{
       success: boolean;
-      data: { mfaRequired: boolean; mfaSessionToken: string; maskedMobile: string; message: string };
+      data:
+        | {
+            mfaRequired: true;
+            mfaSessionToken: string;
+            maskedMobile: string;
+            message: string;
+            testOtp?: string;
+          }
+        | {
+            mfaRequired: false;
+            accessToken: string;
+            refreshToken: string;
+            admin: AdminUser;
+          };
     }>('/admin/auth/login', {
       method: 'POST',
       body: JSON.stringify({ mobile, password }),
       ...options,
     });
+    if (res.success && !res.data.mfaRequired && res.data.accessToken) {
+      this.setTokens(res.data.accessToken, res.data.refreshToken);
+      localStorage.setItem('adpayon_admin_user', JSON.stringify(res.data.admin));
+    }
+    return res;
   }
 
   public async verifyMfa(
