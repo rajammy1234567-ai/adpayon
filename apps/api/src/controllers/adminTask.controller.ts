@@ -845,7 +845,7 @@ export async function listTasks(req: AuthenticatedRequest, res: Response): Promi
         const isSandbox = isCampObj ? !!camp.isSandbox : false;
         return {
           id: t._id.toString(),
-          campaignId: isCampObj ? camp._id.toString() : t.campaignId.toString(),
+          campaignId: isCampObj ? camp._id.toString() : t.campaignId ? String(t.campaignId) : '',
           campaign: isCampObj
             ? {
                 id: camp._id.toString(),

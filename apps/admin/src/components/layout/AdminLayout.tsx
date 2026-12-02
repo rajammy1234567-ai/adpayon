@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -21,13 +21,31 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { isSandboxMode } from '../../services/api';
+import { API_BASE, isSandboxMode } from '../../services/api';
 
 export const AdminLayout: React.FC = () => {
   const { admin, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [clusterName, setClusterName] = useState<string>(
+    isSandboxMode ? 'adpayon_sandbox' : 'adpayon_client_staging'
+  );
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE}/health/db`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && json?.cluster) {
+          setClusterName(String(json.cluster));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const navItems = [
     { to: '/', label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5" /> },
@@ -189,7 +207,7 @@ export const AdminLayout: React.FC = () => {
                     : 'bg-obsidian-800 text-emerald-400 border-obsidian-700'
                 }`}
               >
-                {isSandboxMode ? 'adpayon_sandbox' : 'adpayon_dev / adpayon_test'}
+                {clusterName}
               </span>
             </div>
           </div>
