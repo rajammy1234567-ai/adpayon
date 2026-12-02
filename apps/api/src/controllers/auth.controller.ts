@@ -14,6 +14,12 @@ import { DevOtpProvider } from '../services/sms/devOtpProvider';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
+import {
+  MAX_REFERRAL_LEVELS,
+  ReferralValidationError,
+  resolveAndValidateSponsorForRegistration,
+  assignSponsorAtomically,
+} from '../services/referralService';
 
 /**
  * Normalizes any valid Indian phone number into E.164 format (+919876543210).
@@ -173,27 +179,25 @@ export async function register(req: Request, res: Response): Promise<void> {
       existingUser.passwordHash = await hashPassword(password);
       existingUser.name = name;
       if (sponsorReferralCode && sponsorReferralCode.trim() !== '') {
-        const code = sponsorReferralCode.trim().toUpperCase();
-        // Prevent self-referral
-        if (existingUser.referralCode && existingUser.referralCode.toUpperCase() === code) {
-          res.status(400).json({
-            success: false,
-            error: { code: 'INVALID_SPONSOR', message: 'Self-referral is not permitted.' },
+        try {
+          const resolved = await resolveAndValidateSponsorForRegistration({
+            sponsorReferralCode,
+            existingUser,
           });
-          return;
-        }
-        const sponsor = await User.findOne({ referralCode: code });
-        if (sponsor) {
-          // Prevent cycles: sponsor cannot be this user or have this user in sponsor ancestors
-          if (sponsor._id.equals(existingUser._id) || (sponsor.ancestors || []).some((a) => a.equals(existingUser._id))) {
-            res.status(400).json({
+          if (!existingUser.sponsorId && resolved.sponsorId) {
+            await assignSponsorAtomically(existingUser._id, resolved.sponsorId, resolved.ancestors);
+            existingUser.sponsorId = resolved.sponsorId;
+            existingUser.ancestors = resolved.ancestors;
+          }
+        } catch (err: any) {
+          if (err instanceof ReferralValidationError) {
+            res.status(err.status).json({
               success: false,
-              error: { code: 'INVALID_SPONSOR', message: 'Referral cycle detected. Sponsor cannot be in your downline.' },
+              error: { code: err.code, message: err.message },
             });
             return;
           }
-          existingUser.sponsorId = sponsor._id;
-          existingUser.ancestors = [...(sponsor.ancestors || []), sponsor._id];
+          throw err;
         }
       }
       await existingUser.save();
@@ -230,30 +234,23 @@ export async function register(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // 2. Sponsor validation (if provided)
+  // 2. Sponsor validation (if provided) — enforces 8-level ancestor cap
   let sponsorId = null;
   let ancestors: any[] = [];
   if (sponsorReferralCode && sponsorReferralCode.trim() !== '') {
-    const code = sponsorReferralCode.trim().toUpperCase();
-    const sponsor = await User.findOne({ referralCode: code });
-    if (!sponsor) {
-      // In development, allow bootstrapping initial sponsor ADP1000 if no users exist
-      const userCount = await User.countDocuments();
-      if (userCount === 0 && code === 'ADP1000') {
-        logger.info('Bootstrapping initial platform root user context for ADP1000');
-      } else {
-        res.status(400).json({
+    try {
+      const resolved = await resolveAndValidateSponsorForRegistration({ sponsorReferralCode });
+      sponsorId = resolved.sponsorId;
+      ancestors = resolved.ancestors;
+    } catch (err: any) {
+      if (err instanceof ReferralValidationError) {
+        res.status(err.status).json({
           success: false,
-          error: {
-            code: 'INVALID_SPONSOR',
-            message: 'Sponsor referral code was not found. Please verify the code.',
-          },
+          error: { code: err.code, message: err.message },
         });
         return;
       }
-    } else {
-      sponsorId = sponsor._id;
-      ancestors = [...(sponsor.ancestors || []), sponsor._id];
+      throw err;
     }
   }
 
@@ -827,7 +824,7 @@ export async function startClientDemoReview(req: Request, res: Response): Promis
   const sponsor = await User.findOne({ referralCode: 'ADP1000' });
   if (sponsor) {
     sponsorId = sponsor._id;
-    ancestors = [...(sponsor.ancestors || []), sponsor._id];
+    ancestors = [...(sponsor.ancestors || []), sponsor._id].slice(-MAX_REFERRAL_LEVELS);
   }
 
   // 3. Generate high-entropy dummy password hash

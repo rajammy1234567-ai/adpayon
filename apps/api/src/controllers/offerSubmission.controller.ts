@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { Offer, WalletLedgerEntry, User, AdminAuditLog } from '../models';
 import { OfferSubmission } from '../models/OfferSubmission';
-import { pointsToPaise, coinsToPaise, DEFAULT_COMMISSION_CONFIG } from '@adpayon/shared';
+import { pointsToPaise, coinsToPaise } from '@adpayon/shared';
+import { distributeReferralRewards } from '../services/referralService';
 import { getProofFromGridFS, deleteProofFromGridFS } from '../services/storage/proofStorage';
 import { logger } from '../config/logger';
 
@@ -318,39 +319,14 @@ export async function reviewOfferSubmission(req: AuthenticatedRequest, res: Resp
           { session }
         );
 
-        // Preserve referral commission rules: only verified conversions generate commissions.
-        const ancestors = [...(user.ancestors || [])].reverse();
-        for (let level = 1; level <= Math.min(8, ancestors.length); level++) {
-          const slab = DEFAULT_COMMISSION_CONFIG.levelIncome.slabs.find((s) => s.level === level);
-          if (!slab) continue;
-          const commissionPoints = Math.floor((sub.rewardPoints * slab.percentage) / 100);
-          if (commissionPoints <= 0) continue;
-
-          await WalletLedgerEntry.create(
-            [
-              {
-                userId: ancestors[level - 1],
-                entryType: 'REFERRAL_COMMISSION',
-                amountPaise: 0,
-                pointsEquivalent: commissionPoints,
-                status: 'CONFIRMED',
-                referenceEntity: 'Offer',
-                referenceId: offer._id,
-                idempotencyKey: `ref-comm-Offer-${offer._id}-src-${user._id}-anc-${ancestors[level - 1]}-lvl-${level}`,
-                notes: `Level ${level} verified offer commission (+${commissionPoints} Points)`,
-                metadata: {
-                  sourceUserId: user._id.toString(),
-                  level,
-                  percentage: slab.percentage,
-                  rewardPolicy: 'REDEEMABLE_V1',
-                  unit: 'POINTS',
-                  points: commissionPoints,
-                },
-              },
-            ],
-            { session }
-          );
-        }
+        // Distribute 8-level promotional Points rewards strictly per Admin-approved ReferralPolicy
+        await distributeReferralRewards({
+          sourceUserId: user._id,
+          referenceEntity: 'Offer',
+          referenceId: offer._id,
+          sourcePoints: sub.rewardPoints,
+          session,
+        });
 
         await Offer.updateOne({ _id: offer._id }, { $inc: { completionsCount: 1 } }, { session });
       }

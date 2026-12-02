@@ -131,3 +131,83 @@ export async function getTreeChildrenApi(
   });
 }
 
+export interface ReferralLevelMember {
+  id: string;
+  name: string;
+  referralCode: string;
+  mobileMasked: string;
+  level: number;
+  status: string;
+  isActive: boolean;
+  directReferralsCount: number;
+  hasChildren: boolean;
+  joinedAt: string;
+}
+
+export interface ReferralLevelBreakdown {
+  level: number;
+  membersCount: number;
+  activeCount: number;
+  pointsEarned: number;
+  rewardEnabled: boolean;
+  percentage: number;
+  fixedPoints: number;
+  members: ReferralLevelMember[];
+}
+
+export interface ReferralLevelsResponse {
+  success: boolean;
+  data: {
+    referralSystemEnabled: boolean;
+    rewardsEnabled: boolean;
+    eligibilityRules: string[];
+    levels: ReferralLevelBreakdown[];
+  };
+}
+
+export interface ReferralRewardItem {
+  id: string;
+  points: number;
+  status: string;
+  level: number;
+  notes: string;
+  createdAt: string;
+}
+
+export interface ReferralRewardsResponse {
+  success: boolean;
+  data: {
+    items: ReferralRewardItem[];
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+    };
+  };
+}
+
+export async function getReferralLevelsApi(): Promise<ReferralLevelsResponse> {
+  return apiClient<ReferralLevelsResponse>('/referrals/levels', {
+    method: 'GET',
+    requiresAuth: true,
+  });
+}
+
+export async function getReferralRewardsApi(page = 1, limit = 20): Promise<ReferralRewardsResponse> {
+  return apiClient<ReferralRewardsResponse>(`/referrals/rewards?page=${page}&limit=${limit}`, {
+    method: 'GET',
+    requiresAuth: true,
+  });
+}
+
+export async function validateReferralCodeApi(code: string): Promise<{
+  success: boolean;
+  data: { valid: boolean; referralCode: string; sponsorName: string };
+}> {
+  return apiClient(`/referrals/validate/${encodeURIComponent(code.trim().toUpperCase())}`, {
+    method: 'GET',
+    requiresAuth: false,
+  });
+}
+

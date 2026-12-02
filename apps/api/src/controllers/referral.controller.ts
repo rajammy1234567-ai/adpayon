@@ -1,9 +1,10 @@
-import { Response } from 'express';
+import { Response, Request } from 'express';
 import { Types } from 'mongoose';
 import { z } from 'zod';
 import { User, IUser, WalletLedgerEntry } from '../models';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { logger } from '../config/logger';
+import { MAX_REFERRAL_LEVELS, getOrCreateReferralPolicy } from '../services/referralService';
 
 /**
  * Masks Indian mobile numbers for downline privacy (e.g. +91 98****3210).
@@ -60,12 +61,17 @@ export async function getReferralSummary(
   // activeDirectCount: verified active direct referrals
   // totalDownlineCount: all registered downstream nodes across all levels
   // activeDownlineCount: verified active downstream nodes
-  const [directCount, activeDirectCount, totalDownlineCount, activeDownlineCount] =
+  const [directCount, activeDirectCount, totalDownlineCount, activeDownlineCount, referralPtsAgg, policy] =
     await Promise.all([
       User.countDocuments({ sponsorId: userId }),
       User.countDocuments({ sponsorId: userId, status: 'ACTIVE' }),
       User.countDocuments({ ancestors: userId }),
       User.countDocuments({ ancestors: userId, status: 'ACTIVE' }),
+      WalletLedgerEntry.aggregate([
+        { $match: { userId: new Types.ObjectId(userId), entryType: 'REFERRAL_COMMISSION', status: 'CONFIRMED' } },
+        { $group: { _id: null, pts: { $sum: '$pointsEquivalent' } } },
+      ]),
+      getOrCreateReferralPolicy(),
     ]);
 
   let sponsorData = null;
@@ -82,6 +88,9 @@ export async function getReferralSummary(
     }
   }
 
+  const referralPointsTotal = referralPtsAgg[0]?.pts || 0;
+  const referralLink = `https://adpayon.com/join?ref=${currentUser.referralCode}`;
+
   res.status(200).json({
     success: true,
     data: {
@@ -89,7 +98,13 @@ export async function getReferralSummary(
       activeDirectCount,
       totalDownlineCount,
       activeDownlineCount,
+      referralPointsTotal,
       referralCode: currentUser.referralCode,
+      referralLink,
+      maxLevels: MAX_REFERRAL_LEVELS,
+      referralSystemEnabled: policy.referralSystemEnabled,
+      rewardsEnabled: policy.rewardsEnabled,
+      eligibilityRules: policy.eligibilityRulesText || [],
       sponsor: sponsorData,
     },
   });
@@ -533,5 +548,185 @@ export async function getReferralLeaderboard(
     logger.error({ err: error }, 'Failed to retrieve referral leaderboard');
     res.status(500).json({ success: false, error: { message: 'Failed to retrieve leaderboard' } });
   }
+}
+
+/**
+ * GET /api/referrals/validate/:code
+ * Public validation for referral code during signup / deep link.
+ */
+export async function validateReferralCode(req: Request, res: Response): Promise<void> {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  if (!code || code.length < 3) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_CODE', message: 'Invalid referral code format.' },
+    });
+    return;
+  }
+
+  const sponsor = await User.findOne({ referralCode: code }).select('name referralCode status');
+  if (!sponsor) {
+    res.status(404).json({
+      success: false,
+      error: { code: 'REFERRAL_NOT_FOUND', message: 'Referral code not found.' },
+    });
+    return;
+  }
+
+  res.status(200).json({
+    success: true,
+    data: {
+      valid: true,
+      referralCode: sponsor.referralCode,
+      sponsorName: maskName(sponsor.name),
+    },
+  });
+}
+
+/**
+ * GET /api/referrals/levels
+ * Returns Level 1 through Level 8 downline breakdown, points earned per level, and active policy rules.
+ */
+export async function getReferralLevels(
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'User not authenticated' } });
+    return;
+  }
+
+  const userId = req.user._id;
+  const [downlineUsers, pointsByLevelAgg, policy] = await Promise.all([
+    User.find({ ancestors: userId })
+      .select('name mobile referralCode status ancestors directReferralsCount createdAt')
+      .sort({ createdAt: -1 })
+      .limit(500)
+      .lean(),
+    WalletLedgerEntry.aggregate([
+      {
+        $match: {
+          userId: new Types.ObjectId(userId),
+          entryType: 'REFERRAL_COMMISSION',
+          status: 'CONFIRMED',
+        },
+      },
+      {
+        $group: {
+          _id: '$metadata.level',
+          pointsEarned: { $sum: '$pointsEquivalent' },
+        },
+      },
+    ]),
+    getOrCreateReferralPolicy(),
+  ]);
+
+  const pointsMap = new Map<number, number>();
+  for (const row of pointsByLevelAgg) {
+    if (typeof row._id === 'number') {
+      pointsMap.set(row._id, row.pointsEarned || 0);
+    }
+  }
+
+  const levelMembersMap = new Map<number, any[]>();
+  for (let l = 1; l <= MAX_REFERRAL_LEVELS; l++) levelMembersMap.set(l, []);
+
+  for (const u of downlineUsers) {
+    const anc = (u.ancestors || []).map((a) => a.toString());
+    const idxFromEnd = [...anc].reverse().indexOf(userId.toString());
+    const level = idxFromEnd >= 0 ? idxFromEnd + 1 : 0;
+    if (level >= 1 && level <= MAX_REFERRAL_LEVELS) {
+      levelMembersMap.get(level)!.push({
+        id: u._id.toString(),
+        name: maskName(u.name),
+        referralCode: u.referralCode,
+        mobileMasked: maskMobile(u.mobile),
+        level,
+        status: u.status,
+        isActive: u.status === 'ACTIVE',
+        directReferralsCount: u.directReferralsCount || 0,
+        hasChildren: (u.directReferralsCount || 0) > 0,
+        joinedAt: u.createdAt,
+      });
+    }
+  }
+
+  const levels = Array.from({ length: MAX_REFERRAL_LEVELS }, (_, idx) => {
+    const lvl = idx + 1;
+    const members = levelMembersMap.get(lvl) || [];
+    const policyRule = policy.levels.find((p) => p.level === lvl);
+    return {
+      level: lvl,
+      membersCount: members.length,
+      activeCount: members.filter((m) => m.isActive).length,
+      pointsEarned: pointsMap.get(lvl) || 0,
+      rewardEnabled: Boolean(policy.rewardsEnabled && policyRule?.enabled),
+      percentage: policyRule?.percentage || 0,
+      fixedPoints: policyRule?.fixedPoints || 0,
+      members: members.slice(0, 20),
+    };
+  });
+
+  res.status(200).json({
+    success: true,
+    data: {
+      referralSystemEnabled: policy.referralSystemEnabled,
+      rewardsEnabled: policy.rewardsEnabled,
+      eligibilityRules: policy.eligibilityRulesText || [],
+      levels,
+    },
+  });
+}
+
+/**
+ * GET /api/referrals/rewards
+ * Returns authenticated user's referral reward history.
+ */
+export async function getReferralRewards(
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'User not authenticated' } });
+    return;
+  }
+
+  const parsed = paginationSchema.safeParse(req.query);
+  const page = parsed.success ? parsed.data.page : 1;
+  const limit = parsed.success ? parsed.data.limit : 20;
+
+  const filter = {
+    userId: req.user._id,
+    entryType: 'REFERRAL_COMMISSION' as const,
+  };
+
+  const [total, entries] = await Promise.all([
+    WalletLedgerEntry.countDocuments(filter),
+    WalletLedgerEntry.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+  ]);
+
+  res.status(200).json({
+    success: true,
+    data: {
+      items: entries.map((e: any) => ({
+        id: e._id.toString(),
+        points: e.pointsEquivalent || 0,
+        status: e.status,
+        level: e.metadata?.level || 1,
+        notes: e.notes || '',
+        createdAt: e.createdAt,
+      })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 1,
+      },
+    },
+  });
 }
 

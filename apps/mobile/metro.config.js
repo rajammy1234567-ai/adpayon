@@ -7,8 +7,11 @@ const monorepoRoot = path.resolve(projectRoot, '../..');
 
 const config = getDefaultConfig(projectRoot);
 
-// 1. Watch all files in monorepo including packages/shared
-config.watchFolders = [monorepoRoot];
+// 1. Watch only shared workspace & root node_modules (avoid crawling apps/admin/dist or apps/api/dist on OneDrive)
+config.watchFolders = [
+  path.resolve(monorepoRoot, 'packages/shared'),
+  path.resolve(monorepoRoot, 'node_modules'),
+];
 
 // 2. Let Metro know where to resolve packages and in what order
 config.resolver.nodeModulesPaths = [

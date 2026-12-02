@@ -742,6 +742,42 @@ class ApiClient {
       body: JSON.stringify(data),
     });
   }
+
+  // 8-Level Referral Management
+  public async getReferralPolicy() {
+    return this.request<{ success: boolean; data: any }>('/admin/referrals/policy');
+  }
+  public async updateReferralPolicy(data: any) {
+    return this.request<{ success: boolean; data: any }>('/admin/referrals/policy', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+  public async getReferralOverview() {
+    return this.request<{ success: boolean; data: any }>('/admin/referrals/overview');
+  }
+  public async searchReferralUsers(q = '', page = 1) {
+    return this.request<{ success: boolean; data: any }>(
+      `/admin/referrals/users?q=${encodeURIComponent(q)}&page=${page}`
+    );
+  }
+  public async getUserReferralNetwork(userId: string) {
+    return this.request<{ success: boolean; data: any }>(`/admin/referrals/users/${userId}/network`);
+  }
+  public async getReferralLedger(status = 'ALL', page = 1) {
+    return this.request<{ success: boolean; data: any }>(
+      `/admin/referrals/ledger?status=${encodeURIComponent(status)}&page=${page}`
+    );
+  }
+  public async reverseReferralReward(entryId: string, reason: string) {
+    return this.request<{ success: boolean; data: any }>(`/admin/referrals/ledger/${entryId}/reverse`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+  public async getReferralAudit() {
+    return this.request<{ success: boolean; data: any }>('/admin/referrals/audit');
+  }
 }
 
 export const api = new ApiClient();
