@@ -30,6 +30,7 @@
       }
     },
     "client-staging": {
+      "node": "24.23.0",
       "distribution": "internal",
       "developmentClient": false,
       "android": {
