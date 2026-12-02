@@ -111,6 +111,14 @@ const userSchema = new Schema<IUser>(
         type: String,
         default: 'USER',
       },
+      isDemoAdmin: {
+        type: Boolean,
+        default: false,
+      },
+      demoPasswordOnly: {
+        type: Boolean,
+        default: false,
+      },
     },
   },
   {
