@@ -16,6 +16,13 @@ import { RootStackParamList } from '../../navigation/types';
 import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
 import { useWalletStore } from '../../store/walletStore';
 import { fetchNewsFeedWithMetaApi, NewsFeedMeta } from '../../services/api/news.api';
+import { useAds } from '../../components/ads/AdProvider';
+import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
+
+function sanitizeNewsText(text?: string, fallback = 'Tap to read full article'): string {
+  if (!text || /only available in paid plans/i.test(text)) return fallback;
+  return text;
+}
 
 interface NewsItem {
   id: string;
@@ -33,6 +40,7 @@ export const NewsTasksScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const bottomSpacing = useBottomTabSpacing() + 30;
   const { availablePoints } = useWalletStore();
+  const { config, frequency } = useAds();
 
   const [selectedCategory, setSelectedCategory] = useState('सभी');
   const [refreshing, setRefreshing] = useState(false);
@@ -51,7 +59,7 @@ export const NewsTasksScreen: React.FC = () => {
         (articles || []).map((a: any) => ({
           id: a.id || a._id,
           category: a.category || 'general',
-          headline: a.title,
+          headline: sanitizeNewsText(a.title, 'Latest News Update'),
           source: a.source || 'News Publisher',
           timeAgo: a.publishedAt ? new Date(a.publishedAt).toLocaleDateString('en-IN') : 'Today',
           rewardCoins: a.rewardPoints ?? 10,
@@ -183,14 +191,9 @@ export const NewsTasksScreen: React.FC = () => {
               </View>
             </TouchableOpacity>
 
-            {/* Sponsored Banner in News Stream */}
-            {idx === 2 && (
-              <View style={styles.inFeedBanner}>
-                <View style={styles.sponsoredBadge}>
-                  <Text style={styles.sponsoredBadgeText}>SPONSORED • SHARMA ELECTRONICS (DEMO)</Text>
-                </View>
-                <Text style={styles.inFeedBannerTitle}>Mega Mobile Sale • 50% Off</Text>
-              </View>
+            {/* Google AdMob Native Feed Ad strictly after every N (default 6) real articles */}
+            {frequency.shouldRenderNativeAfterIndex(idx, config.nativeInterval) && (
+              <NativeFeedAd screenName="NewsTasks" placement="newsFeedNative" />
             )}
           </React.Fragment>
         ))}

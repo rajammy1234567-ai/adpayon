@@ -778,6 +778,17 @@ class ApiClient {
   public async getReferralAudit() {
     return this.request<{ success: boolean; data: any }>('/admin/referrals/audit');
   }
+
+  // Google AdMob & Advertisement Configuration
+  public async getAdConfig() {
+    return this.request<{ success: boolean; data: { config: any; diagnostics: any } }>('/admin/ads/config');
+  }
+  public async updateAdConfig(data: any) {
+    return this.request<{ success: boolean; data: any }>('/admin/ads/config', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
 }
 
 export const api = new ApiClient();

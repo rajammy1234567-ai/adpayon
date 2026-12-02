@@ -25,6 +25,7 @@ import { cashbackRouter } from './routes/cashback.routes';
 import { appConfigRouter } from './routes/appConfig.routes';
 import { offer18Router } from './routes/offer18.routes';
 import { adminReferralRouter } from './routes/adminReferral.routes';
+import { adConfigRouter } from './routes/adConfig.routes';
 import { notFoundHandler } from './middleware/notFound';
 import { errorHandler } from './middleware/errorHandler';
 
@@ -116,6 +117,7 @@ export function createApp(): Application {
   app.use('/api', appConfigRouter);
   app.use('/api', offer18Router);
   app.use('/api', adminReferralRouter);
+  app.use('/api', adConfigRouter);
   app.use('/', privacyRouter);
 
   // 404 Fallback

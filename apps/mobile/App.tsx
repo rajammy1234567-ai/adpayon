@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './src/i18n';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { FeedbackHost } from './src/components/ui/FeedbackHost';
+import { AdProvider } from './src/components/ads/AdProvider';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -19,9 +20,11 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        <StatusBar style="dark" />
-        <RootNavigator />
-        <FeedbackHost />
+        <AdProvider>
+          <StatusBar style="dark" />
+          <RootNavigator />
+          <FeedbackHost />
+        </AdProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

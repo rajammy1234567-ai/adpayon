@@ -19,6 +19,8 @@ import { FinancialTipBanner } from '../../components/home/FinancialTipBanner';
 import { EarnActivityGrid } from '../../components/home/EarnActivityGrid';
 import { SponsoredBannersSection } from '../../components/home/SponsoredBannersSection';
 import { HomeOffersSection } from '../../components/home/HomeOffersSection';
+import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
+import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
 import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
 import { RootStackParamList } from '../../navigation/types';
 import { useWalletStore } from '../../store/walletStore';
@@ -79,8 +81,14 @@ export const DashboardScreen: React.FC = () => {
         {/* 7. SPONSORED BANNER CAROUSEL */}
         <SponsoredBannersSection />
 
+        {/* 7b. ADMOB ADAPTIVE BANNER (OFF by default; safe preview in Expo Go) */}
+        <AdaptiveBannerAd screenName="Dashboard" placement="homeBanner" />
+
         {/* 8. TOP OFFERS SECTION */}
         <HomeOffersSection />
+
+        {/* 8b. OPTIONAL NATIVE FEED AD FURTHER DOWN */}
+        <NativeFeedAd screenName="Dashboard" placement="homeNative" />
 
         {/* 9. FOOTER LINKS & VERSION */}
         <View style={styles.footerContainer}>

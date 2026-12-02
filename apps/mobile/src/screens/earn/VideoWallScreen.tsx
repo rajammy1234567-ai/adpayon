@@ -16,6 +16,8 @@ import { RootStackParamList } from '../../navigation/types';
 import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
 import { useWalletStore } from '../../store/walletStore';
 import { getPublishedVideosApi } from '../../services/api/features.api';
+import { useAds } from '../../components/ads/AdProvider';
+import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
 
 interface VideoItem {
   id: string;
@@ -54,6 +56,7 @@ export const VideoWallScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const bottomSpacing = useBottomTabSpacing() + 30;
   const { availablePoints } = useWalletStore();
+  const { config, frequency } = useAds();
   const [refreshing, setRefreshing] = useState(false);
   const [videoList, setVideoList] = useState<VideoItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -141,55 +144,59 @@ export const VideoWallScreen: React.FC = () => {
         </View>
 
         {/* Video Cards */}
-        {videoList.map((video) => (
-          <TouchableOpacity
-            key={video.id}
-            activeOpacity={0.9}
-            onPress={() =>
-              navigation.navigate('VideoWatchTask', {
-                taskId: video.id,
-              })
-            }
-            style={styles.videoCard}
-          >
-            <View style={styles.thumbnailWrapper}>
-              {video.thumbnailUrl && !failedThumbs[video.id] ? (
-                <Image
-                  source={{ uri: video.thumbnailUrl }}
-                  style={styles.thumbnail}
-                  resizeMode="cover"
-                  onError={() => setFailedThumbs((prev) => ({ ...prev, [video.id]: true }))}
-                />
-              ) : (
-                <View style={[styles.thumbnail, { backgroundColor: '#1E1633', alignItems: 'center', justifyContent: 'center' }]}>
-                  <Play size={34} color="#A78BFA" />
-                </View>
-              )}
-              <View style={styles.playOverlay}>
-                <View style={styles.playCircle}>
-                  <Play size={20} color="#FFFFFF" fill="#FFFFFF" />
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.cardFooter}>
-              <Text style={styles.videoTitle} numberOfLines={1}>
-                {video.title}
-              </Text>
-              <View style={styles.footerRight}>
-                <View style={styles.rewardPill}>
-                  <Text style={styles.rewardPlus}>+{video.rewardCoins}</Text>
-                  <View style={styles.coinTiny}>
-                    <Text style={styles.coinTinyText}>A</Text>
+        {videoList.map((video, idx) => (
+          <React.Fragment key={video.id}>
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={() =>
+                navigation.navigate('VideoWatchTask', {
+                  taskId: video.id,
+                })
+              }
+              style={styles.videoCard}
+            >
+              <View style={styles.thumbnailWrapper}>
+                {video.thumbnailUrl && !failedThumbs[video.id] ? (
+                  <Image
+                    source={{ uri: video.thumbnailUrl }}
+                    style={styles.thumbnail}
+                    resizeMode="cover"
+                    onError={() => setFailedThumbs((prev) => ({ ...prev, [video.id]: true }))}
+                  />
+                ) : (
+                  <View style={[styles.thumbnail, { backgroundColor: '#1E1633', alignItems: 'center', justifyContent: 'center' }]}>
+                    <Play size={34} color="#A78BFA" />
+                  </View>
+                )}
+                <View style={styles.playOverlay}>
+                  <View style={styles.playCircle}>
+                    <Play size={20} color="#FFFFFF" fill="#FFFFFF" />
                   </View>
                 </View>
-                <View style={styles.durationRow}>
-                  <Clock size={11} color="#716A80" />
-                  <Text style={styles.durationText}>{video.durationSeconds}s</Text>
+              </View>
+
+              <View style={styles.cardFooter}>
+                <Text style={styles.videoTitle} numberOfLines={1}>
+                  {video.title}
+                </Text>
+                <View style={styles.footerRight}>
+                  <View style={styles.rewardPill}>
+                    <Text style={styles.rewardPlus}>+{video.rewardCoins}</Text>
+                    <View style={styles.coinTiny}>
+                      <Text style={styles.coinTinyText}>A</Text>
+                    </View>
+                  </View>
+                  <View style={styles.durationRow}>
+                    <Clock size={11} color="#716A80" />
+                    <Text style={styles.durationText}>{video.durationSeconds}s</Text>
+                  </View>
                 </View>
               </View>
-            </View>
-          </TouchableOpacity>
+            </TouchableOpacity>
+            {frequency.shouldRenderNativeAfterIndex(idx, config.nativeInterval) && (
+              <NativeFeedAd screenName="VideoWall" placement="videoWallNative" />
+            )}
+          </React.Fragment>
         ))}
       </ScrollView>
     </SafeAreaView>

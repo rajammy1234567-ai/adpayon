@@ -54,6 +54,7 @@ export const AdminLayout: React.FC = () => {
     { to: '/categories', label: 'Categories', icon: <Tag className="w-5 h-5" /> },
     { to: '/redemptions', label: 'Redemption & Payouts', icon: <Gift className="w-5 h-5" /> },
     { to: '/referrals', label: 'Referral Network', icon: <UserCheck className="w-5 h-5" /> },
+    { to: '/ads', label: 'AdMob & Ads', icon: <Sparkles className="w-5 h-5" /> },
     { to: '/offer-submissions', label: 'Offer Verification', icon: <Gift className="w-5 h-5" /> },
     { to: '/offers', label: 'Offers & Earn', icon: <Gift className="w-5 h-5" /> },
     { to: '/cashback', label: 'Cashback & Stores', icon: <Store className="w-5 h-5" /> },

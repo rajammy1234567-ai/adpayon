@@ -38,6 +38,7 @@ import {
   ReferralLevelBreakdown,
   ReferralRewardItem,
 } from '../../services/api/referral.api';
+import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
 
 type ActiveTab = 'LEVELS' | 'TREE' | 'REWARDS';
 
@@ -510,6 +511,9 @@ export const MyTeamScreen: React.FC = () => {
               )}
             </View>
           )}
+
+          {/* Optional Banner separated from invite, copy and share controls */}
+          <AdaptiveBannerAd screenName="MyTeam" placement="referralBanner" />
         </ScrollView>
       )}
     </SafeAreaView>
