@@ -7,6 +7,7 @@ import { env } from './config/env';
 import { logger } from './config/logger';
 import { connectMongo, disconnectMongo } from './db/mongoose';
 import { startNewsFeedScheduler, stopNewsFeedScheduler } from './services/newsFeedSync.service';
+import { ensureStagingClientDemoAdmin } from './services/stagingDemoAdmin';
 
 let server: Server | null = null;
 
@@ -63,6 +64,7 @@ async function startServer(): Promise<void> {
       // Financial idempotency must be enforced before accepting HTTP writes.
       // createIndexes only adds declared indexes; it never drops or resets collections.
       await Promise.all([OfferSubmission.createIndexes(), RedemptionPolicy.createIndexes(), WalletLedgerEntry.createIndexes(), WithdrawalRequest.createIndexes(), NewsArticle.createIndexes()]);
+      await ensureStagingClientDemoAdmin();
       startNewsFeedScheduler();
     } catch (err) {
       logger.fatal({ err }, 'Fatal: MongoDB connection or identity verification failed. Halting server startup.');

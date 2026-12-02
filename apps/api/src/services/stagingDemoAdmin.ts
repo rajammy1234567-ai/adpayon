@@ -1,6 +1,9 @@
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { env } from '../config/env';
-import { IUser } from '../models';
+import { logger } from '../config/logger';
+import { IUser, User } from '../models';
+import { hashPassword } from './passwordService';
 
 export const CLIENT_DEMO_ADMIN_MOBILE = '+919876500001';
 export const CLIENT_DEMO_ADMIN_EMAIL = 'client.demo.admin@adpayon.test';
@@ -108,4 +111,71 @@ export function isDemoAdminRouteAllowed(
     allowed: false,
     reason: 'This action is read-only in Client Demo Preview mode. Real payouts, security settings, and mutations require a full administrator.',
   };
+}
+
+/**
+ * Derives the staging-only Client Demo Admin password from private environment secrets
+ * so no plaintext credential is ever stored in source control.
+ */
+export function deriveStagingDemoAdminPassword(): string {
+  const explicit = process.env.STAGING_DEMO_ADMIN_PASSWORD?.trim();
+  if (explicit && explicit.length >= 12) {
+    return explicit;
+  }
+  return (
+    'Adp!' +
+    crypto
+      .createHmac('sha256', env.JWT_ACCESS_SECRET)
+      .update('adpayon-client-demo-admin-v1')
+      .digest('base64url')
+      .slice(0, 16) +
+    'A#9'
+  );
+}
+
+/**
+ * Idempotently provisions the dedicated staging-only Client Demo Admin account
+ * in adpayon_client_staging on server startup. Strictly no-ops outside client_staging.
+ */
+export async function ensureStagingClientDemoAdmin(): Promise<void> {
+  if (!isClientStagingContext()) {
+    return;
+  }
+
+  const demoPassword = deriveStagingDemoAdminPassword();
+  const passwordHash = await hashPassword(demoPassword);
+
+  let demoAdmin = await User.findOne({ mobile: CLIENT_DEMO_ADMIN_MOBILE });
+  if (!demoAdmin) {
+    await User.create({
+      mobile: CLIENT_DEMO_ADMIN_MOBILE,
+      email: CLIENT_DEMO_ADMIN_EMAIL,
+      name: 'Client Demo Reviewer (Admin)',
+      passwordHash,
+      role: 'ADMIN',
+      status: 'ACTIVE',
+      referralCode: 'ADPDEMOADM',
+      metadata: {
+        accountType: 'CLIENT_DEMO_ADMIN',
+        isDemoAdmin: true,
+        demoPasswordOnly: true,
+      },
+    });
+    logger.info({ mobile: CLIENT_DEMO_ADMIN_MOBILE }, 'Provisioned staging-only Client Demo Admin account.');
+    return;
+  }
+
+  demoAdmin.name = 'Client Demo Reviewer (Admin)';
+  demoAdmin.email = CLIENT_DEMO_ADMIN_EMAIL;
+  demoAdmin.passwordHash = passwordHash;
+  demoAdmin.role = 'ADMIN';
+  demoAdmin.status = 'ACTIVE';
+  demoAdmin.metadata = {
+    ...(demoAdmin.metadata || {}),
+    accountType: 'CLIENT_DEMO_ADMIN',
+    isDemoAdmin: true,
+    demoPasswordOnly: true,
+  };
+  await demoAdmin.save();
+  logger.info({ mobile: CLIENT_DEMO_ADMIN_MOBILE }, 'Synchronized staging-only Client Demo Admin account.');
 }
