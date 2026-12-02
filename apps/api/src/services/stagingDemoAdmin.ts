@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
@@ -114,68 +113,43 @@ export function isDemoAdminRouteAllowed(
 }
 
 /**
- * Derives the staging-only Client Demo Admin password from private environment secrets
- * so no plaintext credential is ever stored in source control.
- */
-export function deriveStagingDemoAdminPassword(): string {
-  const explicit = process.env.STAGING_DEMO_ADMIN_PASSWORD?.trim();
-  if (explicit && explicit.length >= 12) {
-    return explicit;
-  }
-  return (
-    'Adp!' +
-    crypto
-      .createHmac('sha256', env.JWT_ACCESS_SECRET)
-      .update('adpayon-client-demo-admin-v1')
-      .digest('base64url')
-      .slice(0, 16) +
-    'A#9'
-  );
-}
-
-/**
  * Idempotently provisions the dedicated staging-only Client Demo Admin account
- * in adpayon_client_staging on server startup. Strictly no-ops outside client_staging.
+ * in adpayon_client_staging on server startup ONLY if:
+ * 1. Running in client_staging + adpayon_client_staging
+ * 2. The account does NOT already exist (never overwrites existing credentials)
+ * 3. An independent STAGING_DEMO_ADMIN_PASSWORD (>= 12 chars) is explicitly configured
  */
 export async function ensureStagingClientDemoAdmin(): Promise<void> {
   if (!isClientStagingContext()) {
     return;
   }
 
-  const demoPassword = deriveStagingDemoAdminPassword();
-  const passwordHash = await hashPassword(demoPassword);
-
-  let demoAdmin = await User.findOne({ mobile: CLIENT_DEMO_ADMIN_MOBILE });
-  if (!demoAdmin) {
-    await User.create({
-      mobile: CLIENT_DEMO_ADMIN_MOBILE,
-      email: CLIENT_DEMO_ADMIN_EMAIL,
-      name: 'Client Demo Reviewer (Admin)',
-      passwordHash,
-      role: 'ADMIN',
-      status: 'ACTIVE',
-      referralCode: 'ADPDEMOADM',
-      metadata: {
-        accountType: 'CLIENT_DEMO_ADMIN',
-        isDemoAdmin: true,
-        demoPasswordOnly: true,
-      },
-    });
-    logger.info({ mobile: CLIENT_DEMO_ADMIN_MOBILE }, 'Provisioned staging-only Client Demo Admin account.');
+  const existing = await User.findOne({ mobile: CLIENT_DEMO_ADMIN_MOBILE }).select('_id');
+  if (existing) {
+    logger.info({ mobile: CLIENT_DEMO_ADMIN_MOBILE }, 'Existing Client Demo Admin preserved on startup (credentials not overwritten).');
     return;
   }
 
-  demoAdmin.name = 'Client Demo Reviewer (Admin)';
-  demoAdmin.email = CLIENT_DEMO_ADMIN_EMAIL;
-  demoAdmin.passwordHash = passwordHash;
-  demoAdmin.role = 'ADMIN';
-  demoAdmin.status = 'ACTIVE';
-  demoAdmin.metadata = {
-    ...(demoAdmin.metadata || {}),
-    accountType: 'CLIENT_DEMO_ADMIN',
-    isDemoAdmin: true,
-    demoPasswordOnly: true,
-  };
-  await demoAdmin.save();
-  logger.info({ mobile: CLIENT_DEMO_ADMIN_MOBILE }, 'Synchronized staging-only Client Demo Admin account.');
+  const independentPassword = process.env.STAGING_DEMO_ADMIN_PASSWORD?.trim();
+  if (!independentPassword || independentPassword.length < 12) {
+    logger.info('Skipping startup Client Demo Admin creation (no independent STAGING_DEMO_ADMIN_PASSWORD configured).');
+    return;
+  }
+
+  const passwordHash = await hashPassword(independentPassword);
+  await User.create({
+    mobile: CLIENT_DEMO_ADMIN_MOBILE,
+    email: CLIENT_DEMO_ADMIN_EMAIL,
+    name: 'Client Demo Reviewer (Admin)',
+    passwordHash,
+    role: 'ADMIN',
+    status: 'ACTIVE',
+    referralCode: 'ADPDEMOADM',
+    metadata: {
+      accountType: 'CLIENT_DEMO_ADMIN',
+      isDemoAdmin: true,
+      demoPasswordOnly: true,
+    },
+  });
+  logger.info({ mobile: CLIENT_DEMO_ADMIN_MOBILE }, 'Provisioned staging-only Client Demo Admin account from independent secret.');
 }
