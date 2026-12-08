@@ -30,8 +30,8 @@ export const IncomePlanScreen: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const res = await apiClient.get('/ranks/catalogue');
-      const plan = res.data?.data?.proposedIncomePlan;
+      const res = await apiClient<any>('/ranks/catalogue');
+      const plan = res?.data?.proposedIncomePlan;
       if (plan?.levels) {
         setLevels(plan.levels);
         setTotalPct(plan.totalPercentage ?? PROPOSED_INCOME_TOTAL_PERCENTAGE);

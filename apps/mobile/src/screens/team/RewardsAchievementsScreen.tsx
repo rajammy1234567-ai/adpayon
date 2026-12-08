@@ -11,16 +11,7 @@ import { Award, Lock } from 'lucide-react-native';
 import { RANK_TIERS, RankTierDefinition } from '@adpayon/shared';
 import { apiClient } from '../../services/api/client';
 
-const REWARD_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
-  SILVER: 'phone-portrait-outline',
-  GOLD: 'laptop-outline',
-  PLATINUM: 'car-outline',
-  DIAMOND: 'car-sport-outline',
-  CROWN_DIAMOND: 'diamond-outline',
-  AMBASSADOR: 'car-sport-outline',
-  ROYAL_AMBASSADOR: 'trophy-outline',
-  CHAMPION: 'home-outline',
-};
+
 
 export const RewardsAchievementsScreen: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
@@ -29,10 +20,10 @@ export const RewardsAchievementsScreen: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const res = await apiClient.get('/ranks/catalogue');
-      if (res.data?.data?.tiers) {
-        setTiers(res.data.data.tiers);
-        setPolicyStatus(res.data.data.policyStatus ?? 'PENDING_POLICY_APPROVAL');
+      const res = await apiClient<any>('/ranks/catalogue');
+      if (res?.data?.tiers) {
+        setTiers(res.data.tiers);
+        setPolicyStatus(res.data.policyStatus ?? 'PENDING_POLICY_APPROVAL');
       }
     } catch {
       // Fallback to shared constants

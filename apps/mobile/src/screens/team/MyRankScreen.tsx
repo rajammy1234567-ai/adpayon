@@ -33,9 +33,9 @@ export const MyRankScreen: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const res = await apiClient.get('/ranks/my-progress');
-      if (res.data?.data) {
-        setData(res.data.data);
+      const res = await apiClient<any>('/ranks/my-progress');
+      if (res?.data) {
+        setData(res.data);
       }
     } catch {
       // Keep null state on error
