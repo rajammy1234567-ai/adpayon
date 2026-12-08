@@ -13,6 +13,9 @@ import { PlayAndEarnScreen } from '../screens/gamification/PlayAndEarnScreen';
 import { VideoWallScreen } from '../screens/earn/VideoWallScreen';
 import { NewsTasksScreen } from '../screens/earn/NewsTasksScreen';
 import { RankRewardsScreen } from '../screens/gamification/RankRewardsScreen';
+import { IncomePlanScreen } from '../screens/team/IncomePlanScreen';
+import { MyRankScreen } from '../screens/team/MyRankScreen';
+import { RewardsAchievementsScreen } from '../screens/team/RewardsAchievementsScreen';
 import { ScratchEarnScreen } from '../screens/gamification/ScratchEarnScreen';
 import { DailyQuizScreen } from '../screens/gamification/DailyQuizScreen';
 import { SpinWheelScreen } from '../screens/gamification/SpinWheelScreen';
@@ -118,6 +121,9 @@ export const RootNavigator: React.FC = () => {
             <Stack.Screen name="GameZone" component={GameZoneScreen} />
             <Stack.Screen name="BubbleShooter" component={GameZoneScreen} />
             <Stack.Screen name="RankRewards" component={RankRewardsScreen} />
+            <Stack.Screen name="IncomePlan" component={IncomePlanScreen} options={{ headerShown: true, title: '8-Level Income Plan' }} />
+            <Stack.Screen name="MyRank" component={MyRankScreen} options={{ headerShown: true, title: 'My Rank' }} />
+            <Stack.Screen name="RewardsAchievements" component={RewardsAchievementsScreen} options={{ headerShown: true, title: 'Rank Rewards' }} />
             <Stack.Screen name="DailyStreak" component={DailyStreakScreen} />
             <Stack.Screen name="PlayAndEarn" component={PlayAndEarnScreen} />
             <Stack.Screen name="VideoWall" component={VideoWallScreen} />

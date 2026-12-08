@@ -28,4 +28,5 @@ export * from './CashbackClaim';
 export * from './AppConfig';
 export * from './Offer18Click';
 export * from './ReferralPolicy';
+export * from './RankPolicy';
 export * from './AdConfig';

@@ -39,6 +39,9 @@ export type RootStackParamList = {
   GameZone: undefined;
   BubbleShooter: undefined;
   RankRewards: undefined;
+  IncomePlan: undefined;
+  MyRank: undefined;
+  RewardsAchievements: undefined;
   DailyStreak: undefined;
   PlayAndEarn: undefined;
   VideoWall: undefined;

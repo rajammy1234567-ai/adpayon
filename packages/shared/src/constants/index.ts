@@ -221,3 +221,5 @@ export const DEFAULT_COMMISSION_CONFIG: CommissionConfigData = {
     kycMandatory: true,
   },
 };
+
+export * from './rankPlan';

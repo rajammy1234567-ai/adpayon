@@ -7,6 +7,7 @@ import { logger } from './config/logger';
 import { healthRouter } from './routes/health.routes';
 import { authRouter } from './routes/auth.routes';
 import { referralRouter } from './routes/referral.routes';
+import { rankRouter } from './routes/rank.routes';
 import { adminAuthRouter } from './routes/adminAuth.routes';
 import { adminTaskRouter } from './routes/adminTask.routes';
 import { userTaskRouter } from './routes/userTask.routes';
@@ -100,6 +101,7 @@ export function createApp(): Application {
   app.use('/api', healthRouter);
   app.use('/api', authRouter);
   app.use('/api/referrals', referralRouter);
+  app.use('/api', rankRouter);
   app.use('/api', adminAuthRouter);
   app.use('/api', adminTaskRouter);
   app.use('/api', userTaskRouter);
