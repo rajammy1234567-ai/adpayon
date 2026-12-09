@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import {
   Users,
   ChevronDown,
@@ -57,6 +58,7 @@ interface TreeNodeState {
 }
 
 export const MyTeamScreen: React.FC = () => {
+  const navigation = useNavigation<any>();
   const { user } = useAuthStore();
   const { availablePoints } = useWalletStore();
   const bottomSpacing = useBottomTabSpacing() + 30;
@@ -286,6 +288,58 @@ export const MyTeamScreen: React.FC = () => {
             />
           }
         >
+          {/* Quick Navigation: Income Plan, My Rank, Rank Rewards */}
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => navigation.navigate('IncomePlan')}
+              style={{
+                flex: 1,
+                backgroundColor: '#EFF6FF',
+                borderColor: '#BFDBFE',
+                borderWidth: 1,
+                borderRadius: 12,
+                paddingVertical: 12,
+                alignItems: 'center',
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#1D4ED8' }}>Income Plan</Text>
+              <Text style={{ fontSize: 10, color: '#3B82F6', marginTop: 2 }}>8 Levels (60%)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => navigation.navigate('MyRank')}
+              style={{
+                flex: 1,
+                backgroundColor: '#F5F3FF',
+                borderColor: '#DDD6FE',
+                borderWidth: 1,
+                borderRadius: 12,
+                paddingVertical: 12,
+                alignItems: 'center',
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#6D28D9' }}>My Rank</Text>
+              <Text style={{ fontSize: 10, color: '#7C3AED', marginTop: 2 }}>Progress</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => navigation.navigate('RewardsAchievements')}
+              style={{
+                flex: 1,
+                backgroundColor: '#FEF3C7',
+                borderColor: '#FDE68A',
+                borderWidth: 1,
+                borderRadius: 12,
+                paddingVertical: 12,
+                alignItems: 'center',
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#B45309' }}>Rewards</Text>
+              <Text style={{ fontSize: 10, color: '#D97706', marginTop: 2 }}>8 Tiers</Text>
+            </TouchableOpacity>
+          </View>
+
           {/* Purple & Gold Glass Hero Card */}
           <View style={styles.purpleCard}>
             <View style={styles.codeHeaderRow}>
