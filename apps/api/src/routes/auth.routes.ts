@@ -3,6 +3,7 @@ import {
   register,
   sendOtp,
   verifyOtp,
+  resetPassword,
   login,
   refresh,
   logout,
@@ -20,6 +21,7 @@ export const authRouter = Router();
 authRouter.post('/auth/register', authRateLimiter, register);
 authRouter.post('/auth/otp/send', otpRateLimiter, sendOtp);
 authRouter.post('/auth/otp/verify', otpRateLimiter, verifyOtp);
+authRouter.post('/auth/password/reset', otpRateLimiter, resetPassword);
 authRouter.post('/auth/login', authRateLimiter, login);
 authRouter.post('/auth/refresh', refresh);
 authRouter.post('/auth/logout', logout);

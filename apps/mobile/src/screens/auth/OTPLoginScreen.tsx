@@ -127,9 +127,22 @@ export const OTPLoginScreen: React.FC<Props> = ({ navigation }) => {
         mobile: mobile.trim(),
         mode: 'LOGIN',
         testOtp: res.data?.testOtp,
+        requestId: res.data?.requestId,
+        cooldownSeconds: res.data?.cooldownSeconds,
       });
     } catch (err: any) {
-      setErrors({ general: err.message || 'Failed to dispatch login OTP. Please try again.' });
+      if (
+        err.code === 'OTP_COOLDOWN_ACTIVE' ||
+        err.code === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
+        err.code === 'OTP_DAILY_LIMIT_EXCEEDED' ||
+        err.code === 'OTP_RATE_LIMIT_EXCEEDED'
+      ) {
+        setErrors({ general: err.message || 'Too many OTP requests. Please wait before trying again.' });
+      } else if (err.code === 'SMS_PROVIDER_UNAVAILABLE' || err.code === 'OTP_DISPATCH_FAILED') {
+        setErrors({ general: 'SMS provider is temporarily unavailable. Please try again shortly.' });
+      } else {
+        setErrors({ general: err.message || 'Failed to dispatch login OTP. Please check your connection.' });
+      }
     } finally {
       setIsOtpLoading(false);
     }

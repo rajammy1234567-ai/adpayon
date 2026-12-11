@@ -23,11 +23,11 @@ export const authRateLimiter = rateLimit({
 
 /**
  * Strict rate limiter for OTP dispatching.
- * Enforces max 30 OTP requests per 10 minutes per IP in dev/prod, unlimited in tests.
+ * Enforces max 15 OTP requests per 15 minutes per IP in dev/staging/prod, higher ceiling in tests.
  */
 export const otpRateLimiter = rateLimit({
-  windowMs: 10 * 60 * 1000,
-  max: isTest ? 2000 : 30,
+  windowMs: 15 * 60 * 1000,
+  max: isTest ? 2000 : 15,
   standardHeaders: true,
   legacyHeaders: false,
   message: {

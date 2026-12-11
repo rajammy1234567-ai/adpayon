@@ -1,6 +1,6 @@
 import { OfferSubmission } from './models/OfferSubmission';
 import { RedemptionPolicy } from './models/RedemptionPolicy';
-import { NewsArticle, WalletLedgerEntry, WithdrawalRequest } from './models';
+import { NewsArticle, OTPChallenge, OtpRateLimit, WalletLedgerEntry, WithdrawalRequest } from './models';
 import { Server } from 'node:http';
 import { app } from './app';
 import { env } from './config/env';
@@ -63,7 +63,7 @@ async function startServer(): Promise<void> {
       await connectMongo();
       // Financial idempotency must be enforced before accepting HTTP writes.
       // createIndexes only adds declared indexes; it never drops or resets collections.
-      await Promise.all([OfferSubmission.createIndexes(), RedemptionPolicy.createIndexes(), WalletLedgerEntry.createIndexes(), WithdrawalRequest.createIndexes(), NewsArticle.createIndexes()]);
+      await Promise.all([OfferSubmission.createIndexes(), RedemptionPolicy.createIndexes(), WalletLedgerEntry.createIndexes(), WithdrawalRequest.createIndexes(), NewsArticle.createIndexes(), OTPChallenge.createIndexes(), OtpRateLimit.createIndexes()]);
       await ensureStagingClientDemoAdmin();
       startNewsFeedScheduler();
     } catch (err) {

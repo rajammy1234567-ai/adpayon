@@ -60,6 +60,8 @@ export function sanitizeUser(user: IUser) {
     referralCode: user.referralCode,
     sponsorId: user.sponsorId ? user.sponsorId.toString() : null,
     directReferralsCount: user.directReferralsCount || 0,
+    mobileVerified: Boolean(user.mobileVerified),
+    mobileVerifiedAt: user.mobileVerifiedAt || null,
     metadata: user.metadata,
     createdAt: user.createdAt,
   };
@@ -84,6 +86,14 @@ const verifyOtpSchema = z.object({
   mobile: z.string().trim(),
   otp: z.string().trim().length(6, 'Verification code must be 6 digits'),
   purpose: z.enum(['REGISTRATION', 'LOGIN', 'PASSWORD_RESET']),
+  requestId: z.string().trim().optional(),
+});
+
+const resetPasswordSchema = z.object({
+  mobile: z.string().trim(),
+  otp: z.string().trim().length(6, 'Verification code must be 6 digits'),
+  newPassword: z.string().min(6, 'Password must be at least 6 characters').max(128),
+  requestId: z.string().trim().optional(),
 });
 
 const loginSchema = z
@@ -204,9 +214,20 @@ export async function register(req: Request, res: Response): Promise<void> {
 
       const otpResult = await createAndSendOtp(normalizedMobile, 'REGISTRATION', req.ip);
       if (!otpResult.success) {
-        res.status(500).json({
+        const status =
+          otpResult.errorCode === 'OTP_COOLDOWN_ACTIVE' ||
+          otpResult.errorCode === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
+          otpResult.errorCode === 'OTP_DAILY_LIMIT_EXCEEDED' ||
+          otpResult.errorCode === 'OTP_IN_FLIGHT'
+            ? 429
+            : 503;
+        res.status(status).json({
           success: false,
-          error: { code: 'OTP_DISPATCH_FAILED', message: otpResult.error },
+          error: {
+            code: otpResult.errorCode || 'OTP_DISPATCH_FAILED',
+            message: otpResult.error,
+            ...(otpResult.retryAfterSeconds ? { retryAfterSeconds: otpResult.retryAfterSeconds } : {}),
+          },
         });
         return;
       }
@@ -219,6 +240,8 @@ export async function register(req: Request, res: Response): Promise<void> {
           userId: existingUser._id.toString(),
           mobile: normalizedMobile,
           status: 'PENDING_VERIFICATION',
+          requestId: otpResult.requestId,
+          cooldownSeconds: otpResult.cooldownSeconds ?? 60,
         },
       });
       return;
@@ -285,9 +308,20 @@ export async function register(req: Request, res: Response): Promise<void> {
   if (!otpResult.success) {
     // Rollback user creation to prevent stuck PENDING_VERIFICATION state on dispatch failure
     await User.deleteOne({ _id: user._id });
-    res.status(500).json({
+    const status =
+      otpResult.errorCode === 'OTP_COOLDOWN_ACTIVE' ||
+      otpResult.errorCode === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
+      otpResult.errorCode === 'OTP_DAILY_LIMIT_EXCEEDED' ||
+      otpResult.errorCode === 'OTP_IN_FLIGHT'
+        ? 429
+        : 503;
+    res.status(status).json({
       success: false,
-      error: { code: 'OTP_DISPATCH_FAILED', message: otpResult.error },
+      error: {
+        code: otpResult.errorCode || 'OTP_DISPATCH_FAILED',
+        message: otpResult.error,
+        ...(otpResult.retryAfterSeconds ? { retryAfterSeconds: otpResult.retryAfterSeconds } : {}),
+      },
     });
     return;
   }
@@ -302,6 +336,8 @@ export async function register(req: Request, res: Response): Promise<void> {
       userId: user._id.toString(),
       mobile: normalizedMobile,
       status: user.status,
+      requestId: otpResult.requestId,
+      cooldownSeconds: otpResult.cooldownSeconds ?? 60,
       ...(canDiscloseTestOtp && otpResult.rawOtp ? { testOtp: otpResult.rawOtp } : {}),
     },
   });
@@ -331,7 +367,7 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // Security: Disable password reset for review accounts
+  // Security: Disable password reset for review accounts & protect against account enumeration
   if (parsed.data.purpose === 'PASSWORD_RESET') {
     const existingUser = await User.findOne({ mobile: normalizedMobile });
     if (existingUser?.metadata?.accountType === 'CLIENT_STAGING_TEST') {
@@ -344,13 +380,32 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
       });
       return;
     }
+    if (!existingUser || existingUser.status !== 'ACTIVE') {
+      res.status(200).json({
+        success: true,
+        message: 'If an eligible account exists for this mobile number, a verification code has been dispatched.',
+        data: { mobile: normalizedMobile, cooldownSeconds: 60 },
+      });
+      return;
+    }
   }
 
   const result = await createAndSendOtp(normalizedMobile, parsed.data.purpose, req.ip);
   if (!result.success) {
-    res.status(500).json({
+    const status =
+      result.errorCode === 'OTP_COOLDOWN_ACTIVE' ||
+      result.errorCode === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
+      result.errorCode === 'OTP_DAILY_LIMIT_EXCEEDED' ||
+      result.errorCode === 'OTP_IN_FLIGHT'
+        ? 429
+        : 503;
+    res.status(status).json({
       success: false,
-      error: { code: 'OTP_ERROR', message: result.error || 'Failed to send code' },
+      error: {
+        code: result.errorCode || 'OTP_ERROR',
+        message: result.error || 'Failed to send code',
+        ...(result.retryAfterSeconds ? { retryAfterSeconds: result.retryAfterSeconds } : {}),
+      },
     });
     return;
   }
@@ -358,7 +413,11 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
   res.status(200).json({
     success: true,
     message: 'Verification code dispatched successfully.',
-    data: { mobile: normalizedMobile },
+    data: {
+      mobile: normalizedMobile,
+      requestId: result.requestId,
+      cooldownSeconds: result.cooldownSeconds ?? 60,
+    },
   });
 }
 
@@ -390,7 +449,8 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
     normalizedMobile,
     parsed.data.otp,
     parsed.data.purpose,
-    req.ip
+    req.ip,
+    parsed.data.requestId
   );
 
   if (!verifyResult.success) {
@@ -428,9 +488,10 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
   // Handle post-verification activation and token issuance
   if (parsed.data.purpose === 'REGISTRATION') {
     // Atomic status transition from PENDING_VERIFICATION to ACTIVE
+    const now = new Date();
     const user = await User.findOneAndUpdate(
       { mobile: normalizedMobile, status: 'PENDING_VERIFICATION' },
-      { $set: { status: 'ACTIVE' } },
+      { $set: { status: 'ACTIVE', mobileVerified: true, mobileVerifiedAt: now } },
       { new: true }
     );
 
@@ -496,8 +557,12 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
   }
 
   if (parsed.data.purpose === 'LOGIN') {
-    const user = await User.findOne({ mobile: normalizedMobile });
-    if (!user || user.status !== 'ACTIVE') {
+    const user = await User.findOneAndUpdate(
+      { mobile: normalizedMobile, status: 'ACTIVE' },
+      { $set: { mobileVerified: true, mobileVerifiedAt: new Date() } },
+      { new: true }
+    );
+    if (!user) {
       res.status(403).json({
         success: false,
         error: { code: 'ACCOUNT_NOT_ACTIVE', message: 'Account is not in active state.' },
@@ -528,6 +593,104 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
   res.status(200).json({
     success: true,
     message: 'Verification code confirmed.',
+  });
+}
+
+/**
+ * POST /api/auth/password/reset
+ * Completes password recovery by verifying PASSWORD_RESET OTP and updating passwordHash.
+ */
+export async function resetPassword(req: Request, res: Response): Promise<void> {
+  const parsed = resetPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', details: parsed.error.format() },
+    });
+    return;
+  }
+
+  let normalizedMobile: string;
+  try {
+    normalizedMobile = normalizeIndianMobile(parsed.data.mobile);
+  } catch (err: any) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_MOBILE', message: err.message },
+    });
+    return;
+  }
+
+  const user = await User.findOne({ mobile: normalizedMobile });
+  if (user?.metadata?.accountType === 'CLIENT_STAGING_TEST') {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'REVIEW_ACCOUNT_RESTRICTED',
+        message: 'Password reset is disabled for client staging review accounts.',
+      },
+    });
+    return;
+  }
+
+  const verifyResult = await verifyOtpChallenge(
+    normalizedMobile,
+    parsed.data.otp,
+    'PASSWORD_RESET',
+    req.ip,
+    parsed.data.requestId
+  );
+
+  if (!verifyResult.success) {
+    if (verifyResult.reason === 'MAX_ATTEMPTS_EXCEEDED') {
+      res.status(429).json({
+        success: false,
+        error: {
+          code: 'MAX_ATTEMPTS_EXCEEDED',
+          message: 'Maximum verification attempts exceeded. Please request a new code.',
+        },
+      });
+      return;
+    }
+    if (verifyResult.reason === 'INVALID_OTP') {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'INVALID_OTP',
+          message: 'Invalid verification code entered.',
+          attemptsRemaining: verifyResult.attemptsRemaining,
+        },
+      });
+      return;
+    }
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'EXPIRED_OR_NOT_FOUND',
+        message: 'Verification code has expired or was not requested.',
+      },
+    });
+    return;
+  }
+
+  if (!user || user.status !== 'ACTIVE') {
+    res.status(404).json({
+      success: false,
+      error: { code: 'USER_NOT_FOUND', message: 'No active account found for this mobile number.' },
+    });
+    return;
+  }
+
+  user.passwordHash = await hashPassword(parsed.data.newPassword);
+  user.mobileVerified = true;
+  if (!user.mobileVerifiedAt) {
+    user.mobileVerifiedAt = new Date();
+  }
+  await user.save();
+
+  res.status(200).json({
+    success: true,
+    message: 'Password updated successfully. Please log in with your new password.',
   });
 }
 

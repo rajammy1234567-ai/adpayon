@@ -65,8 +65,8 @@ export const SignupScreen: React.FC<Props> = ({ navigation }) => {
     if (!password || password.length < 6) {
       err.password = 'Password must be at least 6 characters';
     }
-    if (!sponsorCode || sponsorCode.trim().length < 3) {
-      err.sponsorCode = 'Valid Sponsor ID is required';
+    if (sponsorCode.trim() && sponsorCode.trim().length < 3) {
+      err.sponsorCode = 'Sponsor code must be at least 3 characters if provided';
     }
     if (!agreeTerms) {
       err.terms = 'Please accept terms & conditions to proceed';
@@ -105,14 +105,25 @@ export const SignupScreen: React.FC<Props> = ({ navigation }) => {
         mobile: mobile.trim(),
         mode: 'SIGNUP',
         testOtp: res.data?.testOtp,
+        requestId: res.data?.requestId,
+        cooldownSeconds: res.data?.cooldownSeconds,
       });
     } catch (err: any) {
       if (err.code === 'MOBILE_EXISTS') {
         setErrors({ mobile: 'An account with this mobile number already exists.' });
       } else if (err.code === 'INVALID_SPONSOR') {
         setErrors({ sponsorCode: 'Sponsor referral code was not found. Please verify the code.' });
+      } else if (
+        err.code === 'OTP_COOLDOWN_ACTIVE' ||
+        err.code === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
+        err.code === 'OTP_DAILY_LIMIT_EXCEEDED' ||
+        err.code === 'OTP_RATE_LIMIT_EXCEEDED'
+      ) {
+        setErrors({ terms: err.message || 'Too many OTP requests. Please wait before trying again.' });
+      } else if (err.code === 'SMS_PROVIDER_UNAVAILABLE' || err.code === 'OTP_DISPATCH_FAILED') {
+        setErrors({ terms: 'SMS provider is temporarily unavailable. Please try again shortly.' });
       } else {
-        setErrors({ terms: err.message || 'Registration failed. Please try again.' });
+        setErrors({ terms: err.message || 'Registration failed. Please check your connection and try again.' });
       }
     } finally {
       setIsLoading(false);

@@ -16,6 +16,8 @@ export interface IUser extends Document {
   sponsorId?: Types.ObjectId | null;
   ancestors: Types.ObjectId[];
   directReferralsCount: number;
+  mobileVerified?: boolean;
+  mobileVerifiedAt?: Date | null;
   streakCount?: number;
   metadata?: {
     language?: 'hi' | 'en';
@@ -94,6 +96,14 @@ const userSchema = new Schema<IUser>(
       type: Number,
       default: 0,
       min: 0,
+    },
+    mobileVerified: {
+      type: Boolean,
+      default: false,
+    },
+    mobileVerifiedAt: {
+      type: Date,
+      default: null,
     },
     streakCount: {
       type: Number,

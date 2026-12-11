@@ -15,6 +15,7 @@ import { Header } from '../../components/ui/Header';
 import { Input } from '../../components/ui/Input';
 import { THEME } from '../../constants/theme';
 import { RootStackParamList } from '../../navigation/types';
+import { sendOtpApi } from '../../services/api/auth.api';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ForgotPassword'>;
 
@@ -24,16 +25,29 @@ export const ForgotPasswordScreen: React.FC<Props> = ({ navigation }) => {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = () => {
-    if (!/^[6-9]\d{9}$/.test(mobile)) {
+  const handleSubmit = async () => {
+    if (!/^[6-9]\d{9}$/.test(mobile.trim())) {
       setError('Please enter a valid 10-digit mobile number');
       return;
     }
     setIsLoading(true);
-    setTimeout(() => {
+    setError('');
+    try {
+      const res = await sendOtpApi({
+        mobile: mobile.trim(),
+        purpose: 'PASSWORD_RESET',
+      });
+      navigation.navigate('OTPVerify', {
+        mobile: mobile.trim(),
+        mode: 'RESET',
+        requestId: res.data?.requestId,
+        cooldownSeconds: res.data?.cooldownSeconds,
+      });
+    } catch (err: any) {
+      setError(err.message || 'Failed to dispatch reset code. Please check your connection.');
+    } finally {
       setIsLoading(false);
-      navigation.navigate('OTPVerify', { mobile, mode: 'RESET' });
-    }, 800);
+    }
   };
 
   return (

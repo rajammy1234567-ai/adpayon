@@ -42,6 +42,8 @@ export interface RegisterResponse {
     userId: string;
     mobile: string;
     status: string;
+    requestId?: string;
+    cooldownSeconds?: number;
     testOtp?: string;
   };
 }
@@ -68,6 +70,8 @@ export interface SendOtpResponse {
   message: string;
   data: {
     mobile: string;
+    requestId?: string;
+    cooldownSeconds?: number;
     testOtp?: string;
   };
 }
@@ -76,6 +80,14 @@ export interface VerifyOtpPayload {
   mobile: string;
   otp: string;
   purpose: 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET';
+  requestId?: string;
+}
+
+export interface ResetPasswordPayload {
+  mobile: string;
+  otp: string;
+  newPassword: string;
+  requestId?: string;
 }
 
 export interface AuthSessionResponse {
@@ -168,6 +180,14 @@ export async function sendOtpApi(payload: SendOtpPayload): Promise<SendOtpRespon
 
 export async function verifyOtpApi(payload: VerifyOtpPayload): Promise<AuthSessionResponse> {
   return apiClient<AuthSessionResponse>('/auth/otp/verify', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    requiresAuth: false,
+  });
+}
+
+export async function resetPasswordApi(payload: ResetPasswordPayload): Promise<{ success: boolean; message: string }> {
+  return apiClient<{ success: boolean; message: string }>('/auth/password/reset', {
     method: 'POST',
     body: JSON.stringify(payload),
     requiresAuth: false,

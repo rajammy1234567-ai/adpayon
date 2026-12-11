@@ -1,6 +1,7 @@
 import { ISmsProvider, SendSmsResult } from './smsProvider.interface';
 import { DevOtpProvider, devOtpProvider } from './devOtpProvider';
 import { Msg91SmsProvider } from './msg91SmsProvider';
+import { CustomGatewaySmsProvider } from './customGatewaySmsProvider';
 import { MockSmsProvider, mockSmsProvider } from './mockSmsProvider';
 import { StagingManualOtpProvider } from './stagingManualOtpProvider';
 import { TerminalOtpProvider } from './terminalOtpProvider';
@@ -10,6 +11,7 @@ import { logger } from '../../config/logger';
 export * from './smsProvider.interface';
 export * from './devOtpProvider';
 export * from './msg91SmsProvider';
+export * from './customGatewaySmsProvider';
 export * from './mockSmsProvider';
 export * from './stagingManualOtpProvider';
 export * from './terminalOtpProvider';
@@ -51,6 +53,7 @@ let testProviderOverride: ISmsProvider | null = null;
 let stagingManualInstance: StagingManualOtpProvider | null = null;
 let terminalOtpInstance: TerminalOtpProvider | null = null;
 let msg91Instance: Msg91SmsProvider | null = null;
+let customGatewayInstance: CustomGatewaySmsProvider | null = null;
 
 /**
  * Resolves the active SMS provider instance based on runtime environment configuration.
@@ -92,6 +95,42 @@ export function getSmsProvider(): ISmsProvider {
       });
     }
     return stagingManualInstance;
+  }
+
+  if (env.SMS_PROVIDER === 'custom_gateway') {
+    if (!customGatewayInstance) {
+      if (
+        !env.CUSTOM_SMS_BASE_URL ||
+        !env.CUSTOM_SMS_USERNAME ||
+        !env.CUSTOM_SMS_API_KEY ||
+        !env.CUSTOM_SMS_PE_ID ||
+        !env.CUSTOM_SMS_TEMPLATE_ID
+      ) {
+        logger.error('SMS_PROVIDER is set to custom_gateway but required CUSTOM_SMS_* variables are missing. Failing closed.');
+        return failClosedProvider;
+      }
+      try {
+        customGatewayInstance = new CustomGatewaySmsProvider({
+          baseUrl: env.CUSTOM_SMS_BASE_URL,
+          endpointPath: env.CUSTOM_SMS_ENDPOINT_PATH,
+          username: env.CUSTOM_SMS_USERNAME,
+          apiKey: env.CUSTOM_SMS_API_KEY,
+          senderId: env.CUSTOM_SMS_SENDER_ID,
+          smsType: env.CUSTOM_SMS_TYPE,
+          peId: env.CUSTOM_SMS_PE_ID,
+          templateId: env.CUSTOM_SMS_TEMPLATE_ID,
+          numberFormat: env.CUSTOM_SMS_NUMBER_FORMAT,
+          timeoutMs: env.CUSTOM_SMS_TIMEOUT_MS,
+        });
+      } catch (err: unknown) {
+        logger.error(
+          { err: err instanceof Error ? err.message : 'Invalid custom_gateway config' },
+          'SMS_PROVIDER=custom_gateway initialization failed (HTTPS/config check). Falling closed.'
+        );
+        return failClosedProvider;
+      }
+    }
+    return customGatewayInstance;
   }
 
   if (env.SMS_PROVIDER === 'msg91') {

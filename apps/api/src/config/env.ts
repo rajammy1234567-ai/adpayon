@@ -79,7 +79,17 @@ const envSchema = z
       .string()
       .default('true')
       .transform((val) => val === 'true' || val === '1'),
-    SMS_PROVIDER: z.enum(['dev', 'msg91', 'mock', 'staging_manual']).default('dev'),
+    SMS_PROVIDER: z.enum(['dev', 'msg91', 'mock', 'staging_manual', 'custom_gateway']).default('dev'),
+    CUSTOM_SMS_BASE_URL: z.string().optional(),
+    CUSTOM_SMS_ENDPOINT_PATH: z.string().default('/v2/sendSMS'),
+    CUSTOM_SMS_USERNAME: z.string().optional(),
+    CUSTOM_SMS_API_KEY: z.string().optional(),
+    CUSTOM_SMS_SENDER_ID: z.string().default('ADPYON'),
+    CUSTOM_SMS_TYPE: z.string().default('TRANS'),
+    CUSTOM_SMS_PE_ID: z.string().optional(),
+    CUSTOM_SMS_TEMPLATE_ID: z.string().optional(),
+    CUSTOM_SMS_NUMBER_FORMAT: z.enum(['10_digit', '91_prefix', 'e164']).default('10_digit'),
+    CUSTOM_SMS_TIMEOUT_MS: z.coerce.number().int().min(1000).max(15000).default(8000),
     MSG91_AUTH_KEY: z.string().optional(),
     MSG91_DLT_TE_ID: z.string().optional(),
     MSG91_SENDER_ID: z.string().optional(),

@@ -13,7 +13,13 @@ export type RootStackParamList = {
   Intro: undefined;
   OTPLogin: undefined;
   Signup: undefined;
-  OTPVerify: { mobile: string; mode: 'SIGNUP' | 'LOGIN' | 'RESET'; testOtp?: string };
+  OTPVerify: {
+    mobile: string;
+    mode: 'SIGNUP' | 'LOGIN' | 'RESET';
+    testOtp?: string;
+    requestId?: string;
+    cooldownSeconds?: number;
+  };
   ForgotPassword: undefined;
   OnboardingChallenges: undefined;
   MainTabs: NavigatorScreenParams<MainTabParamList>;

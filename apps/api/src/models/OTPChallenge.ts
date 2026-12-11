@@ -6,6 +6,7 @@ export interface IOTPChallenge extends Document {
   _id: Types.ObjectId;
   mobile: string;
   purpose: OtpPurpose;
+  requestId: string;
   otpHash: string;
   attempts: number;
   consumed: boolean;
@@ -26,6 +27,11 @@ const otpChallengeSchema = new Schema<IOTPChallenge>(
       enum: ['REGISTRATION', 'LOGIN', 'PASSWORD_RESET'],
       required: [true, 'OTP purpose is required'],
     },
+    requestId: {
+      type: String,
+      required: [true, 'Request ID is required'],
+      trim: true,
+    },
     // Store HMAC-SHA256 hash of the OTP; raw OTP is never persisted
     otpHash: {
       type: String,
@@ -38,7 +44,7 @@ const otpChallengeSchema = new Schema<IOTPChallenge>(
       type: Number,
       default: 0,
       min: 0,
-      max: 5,
+      max: 3,
     },
     consumed: {
       type: Boolean,

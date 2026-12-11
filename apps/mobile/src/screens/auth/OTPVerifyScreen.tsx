@@ -16,27 +16,36 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Header } from '../../components/ui/Header';
+import { Input } from '../../components/ui/Input';
 import { THEME } from '../../constants/theme';
 import { RootStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
-import { sendOtpApi, verifyOtpApi } from '../../services/api/auth.api';
+import { sendOtpApi, verifyOtpApi, resetPasswordApi } from '../../services/api/auth.api';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OTPVerify'>;
 
 export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
   const { t } = useTranslation();
-  const { mobile, mode, testOtp } = route.params;
-  const isProduction = process.env.EXPO_PUBLIC_APP_ENV === 'production';
+  const { mobile, mode, testOtp, requestId: initialRequestId, cooldownSeconds } = route.params;
+  const appEnv = process.env.EXPO_PUBLIC_APP_ENV || 'staging';
+  const isProduction = appEnv === 'production';
+  const isDevOtpEnv = __DEV__ && (appEnv === 'development' || appEnv === 'sandbox');
   const { setAuthSession } = useAuthStore();
   const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   const [otp, setOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [requestId, setRequestId] = useState<string | undefined>(initialRequestId);
   const [currentTestOtp, setCurrentTestOtp] = useState<string | undefined>(
     isProduction ? undefined : testOtp
   );
-  const [timer, setTimer] = useState(45);
+  const [timer, setTimer] = useState(cooldownSeconds ?? 60);
   const [isLoading, setIsLoading] = useState(false);
   const [isResending, setIsResending] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string>(
+    'Verification code sent. Please check your SMS.'
+  );
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -47,7 +56,7 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
   }, []);
 
   useEffect(() => {
-    if (!isProduction && !currentTestOtp && mobile) {
+    if (isDevOtpEnv && !currentTestOtp && mobile) {
       const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:5001/api';
       fetch(`${baseUrl}/dev/otp/${encodeURIComponent(mobile.trim())}`)
         .then((r) => r.json())
@@ -58,7 +67,7 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
         })
         .catch(() => {});
     }
-  }, [mobile, currentTestOtp, isProduction]);
+  }, [mobile, currentTestOtp, isDevOtpEnv]);
 
   const getPurpose = (): 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET' => {
     if (mode === 'SIGNUP') return 'REGISTRATION';
@@ -66,39 +75,83 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
     return 'PASSWORD_RESET';
   };
 
+  const mapOtpError = (err: any, fallback: string): string => {
+    if (!err?.code && /network|fetch|timeout|connect/i.test(err?.message || '')) {
+      return 'Network unavailable. Please check your internet connection and try again.';
+    }
+    if (err.code === 'MAX_ATTEMPTS_EXCEEDED') {
+      return 'Too many incorrect attempts. Please request a new verification code.';
+    }
+    if (err.code === 'INVALID_OTP') {
+      return typeof err.attemptsRemaining === 'number'
+        ? `Invalid verification code. ${err.attemptsRemaining} attempt(s) remaining.`
+        : err.message || 'Invalid verification code entered.';
+    }
+    if (err.code === 'EXPIRED_OR_NOT_FOUND') {
+      return 'Verification code expired or not found. Please request a new code.';
+    }
+    if (
+      err.code === 'OTP_COOLDOWN_ACTIVE' ||
+      err.code === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
+      err.code === 'OTP_DAILY_LIMIT_EXCEEDED' ||
+      err.code === 'OTP_RATE_LIMIT_EXCEEDED' ||
+      err.code === 'OTP_IN_FLIGHT'
+    ) {
+      return err.message || 'Too many OTP requests. Please wait before trying again.';
+    }
+    if (err.code === 'SMS_PROVIDER_UNAVAILABLE' || err.code === 'OTP_DISPATCH_FAILED') {
+      return 'SMS provider is temporarily unavailable. Please try again shortly.';
+    }
+    return err?.message || fallback;
+  };
+
   const handleVerify = async () => {
-    if (otp.length !== 6) {
+    if (otp.trim().length !== 6) {
       setError('Please enter all 6 digits of your verification code');
       return;
     }
+    if (mode === 'RESET') {
+      if (newPassword.length < 6) {
+        setError('New password must be at least 6 characters');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setError('Passwords do not match');
+        return;
+      }
+    }
     setIsLoading(true);
     setError('');
+    setStatusMessage('');
 
     try {
+      if (mode === 'RESET') {
+        await resetPasswordApi({
+          mobile: mobile.trim(),
+          otp: otp.trim(),
+          newPassword,
+          requestId,
+        });
+        setStatusMessage('Verification successful! Password updated. Redirecting to login...');
+        setTimeout(() => {
+          navigation.replace('OTPLogin');
+        }, 900);
+        return;
+      }
+
       const response = await verifyOtpApi({
         mobile: mobile.trim(),
         otp: otp.trim(),
         purpose: getPurpose(),
+        requestId,
       });
 
       if (response.success && response.data?.tokens && response.data?.user) {
-        // Securely persist tokens (declaratively transitions RootNavigator to authenticated stack)
+        setStatusMessage('Verification successful! Opening your dashboard...');
         await setAuthSession(response.data.user, response.data.tokens);
-      } else {
-        if (mode === 'RESET') {
-          navigation.replace('OTPLogin');
-        }
       }
     } catch (err: any) {
-      if (err.code === 'MAX_ATTEMPTS_EXCEEDED') {
-        setError('Maximum verification attempts exceeded. Please request a new code.');
-      } else if (err.code === 'INVALID_OTP') {
-        setError(err.message || 'Invalid verification code entered.');
-      } else if (err.code === 'EXPIRED_OR_NOT_FOUND') {
-        setError('Verification code expired or not found. Please request a new code.');
-      } else {
-        setError(err.message || 'Verification failed. Please try again.');
-      }
+      setError(mapOtpError(err, 'Verification failed. Please try again.'));
     } finally {
       setIsLoading(false);
     }
@@ -108,15 +161,19 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
     if (timer > 0 || isResending) return;
     setIsResending(true);
     setError('');
+    setStatusMessage('Sending new verification code...');
 
     try {
       const res = await sendOtpApi({
         mobile: mobile.trim(),
         purpose: getPurpose(),
       });
+      if (res.data?.requestId) {
+        setRequestId(res.data.requestId);
+      }
       if (res.data?.testOtp && !isProduction) {
         setCurrentTestOtp(res.data.testOtp);
-      } else if (!isProduction) {
+      } else if (isDevOtpEnv) {
         const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:5001/api';
         fetch(`${baseUrl}/dev/otp/${encodeURIComponent(mobile.trim())}`)
           .then((r) => r.json())
@@ -127,11 +184,13 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
           })
           .catch(() => {});
       }
-      setTimer(45);
+      setTimer(res.data?.cooldownSeconds ?? 60);
       setOtp('');
+      setStatusMessage('A new verification code has been sent to your mobile.');
       inputRef.current?.focus();
     } catch (err: any) {
-      setError(err.message || 'Failed to resend code. Please try again.');
+      setStatusMessage('');
+      setError(mapOtpError(err, 'Failed to resend code. Please try again.'));
     } finally {
       setIsResending(false);
     }
@@ -204,24 +263,55 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
               })}
             </Pressable>
 
-            {/* Hidden Input to handle keyboard */}
+            {/* Hidden Input to handle keyboard & platform SMS OTP autofill */}
             <TextInput
               ref={inputRef}
               keyboardType="number-pad"
+              textContentType="oneTimeCode"
+              autoComplete="sms-otp"
               maxLength={6}
               value={otp}
               onChangeText={(text) => {
-                setOtp(text);
+                setOtp(text.replace(/\D/g, '').slice(0, 6));
                 setError('');
               }}
               style={styles.hiddenInput}
               autoFocus
             />
 
+            {mode === 'RESET' ? (
+              <View style={styles.resetFields}>
+                <Input
+                  label="New Password"
+                  placeholder="Minimum 6 characters"
+                  secureTextEntry
+                  value={newPassword}
+                  onChangeText={(text) => {
+                    setNewPassword(text);
+                    setError('');
+                  }}
+                />
+                <Input
+                  label="Confirm New Password"
+                  placeholder="Re-enter new password"
+                  secureTextEntry
+                  value={confirmPassword}
+                  onChangeText={(text) => {
+                    setConfirmPassword(text);
+                    setError('');
+                  }}
+                />
+              </View>
+            ) : null}
+
+            {statusMessage && !error ? (
+              <Text style={styles.statusText}>{statusMessage}</Text>
+            ) : null}
+
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
             <Button
-              title="Verify & Continue"
+              title={mode === 'RESET' ? 'Verify & Reset Password' : 'Verify & Continue'}
               onPress={handleVerify}
               variant="primary"
               size="lg"
@@ -241,11 +331,19 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
                   disabled={isResending}
                 >
                   <Text style={styles.resendLink}>
-                    {isResending ? 'Sending...' : t('auth.resendOtp')}
+                    {isResending ? 'Sending OTP...' : t('auth.resendOtp')}
                   </Text>
                 </TouchableOpacity>
               )}
             </View>
+
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => navigation.goBack()}
+              style={styles.changeMobileBtn}
+            >
+              <Text style={styles.changeMobileText}>Change Mobile Number</Text>
+            </TouchableOpacity>
           </Card>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -349,6 +447,27 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     fontWeight: '600',
     textAlign: 'center',
+  },
+  statusText: {
+    color: '#10B981',
+    fontSize: 12,
+    marginBottom: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  resetFields: {
+    width: '100%',
+    marginBottom: 8,
+  },
+  changeMobileBtn: {
+    marginTop: 14,
+    paddingVertical: 4,
+  },
+  changeMobileText: {
+    color: THEME.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
   verifyBtn: {
     width: '100%',
