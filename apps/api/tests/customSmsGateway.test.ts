@@ -389,6 +389,39 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
       (env as any).CUSTOM_SMS_STAGING_HTTP_ALLOWLIST = prevAllowlist;
     }
   });
+
+  it('8e. Supports any valid Indian mobile number without allowlisting when using HTTPS transport', async () => {
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify([{ msg: 'successfully submitted', cost: 1, msgid: '296009999', status: 'success' }]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    const httpsProvider = new CustomGatewaySmsProvider(
+      {
+        baseUrl: 'https://sms.example.test',
+        endpointPath: '/v2/sendSMS',
+        username: 'kreditbridge',
+        apiKey: 'dummy-https-key',
+        senderId: 'ADPYON',
+        smsType: 'TRANS',
+        peId: '1701175923900521739',
+        templateId: '1777179680635277028',
+        allowInsecureHttp: false,
+        allowedHttpRecipients: ['9876543210'],
+      },
+      mockFetch
+    );
+
+    // Non-allowlisted valid Indian mobile numbers must succeed over HTTPS
+    for (const mobile of ['9123456789', '7987654321']) {
+      for (const purpose of ['REGISTRATION', 'LOGIN', 'PASSWORD_RESET', 'ADMIN_MFA']) {
+        const res = await httpsProvider.sendOtp(mobile, '482913', purpose);
+        assert.equal(res.success, true);
+        assert.equal(res.messageId, '296009999');
+      }
+    }
+  });
 });
 
 describe('OTP Lifecycle, Rate Limits & Auth Flow Integration Tests (Isolated Test DB)', () => {
