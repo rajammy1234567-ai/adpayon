@@ -117,4 +117,5 @@ test('stagingDemoAdmin: RBAC allowlist permits staging content CRUD and blocks p
   assert.equal(isDemoAdminRouteAllowed('GET', '/api/admin/audit-logs').allowed, false);
   assert.equal(isDemoAdminRouteAllowed('GET', '/api/admin/referrals/audit').allowed, false);
   assert.equal(isDemoAdminRouteAllowed('POST', '/api/admin/staging/demo-admin').allowed, false);
+  assert.equal(isDemoAdminRouteAllowed('PUT', '/api/admin/auth/admin-mobile').allowed, false);
 });

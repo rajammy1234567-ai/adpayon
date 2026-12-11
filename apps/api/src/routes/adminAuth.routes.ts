@@ -4,6 +4,7 @@ import {
   verifyAdminMfa,
   logoutAdmin,
   getAdminProfile,
+  updateAdminMobile,
   provisionStagingDemoAdmin,
 } from '../controllers/adminAuth.controller';
 import { requireAdmin } from '../middleware/adminAuth';
@@ -18,4 +19,5 @@ adminAuthRouter.post('/admin/auth/mfa-verify', authRateLimiter, verifyAdminMfa);
 // Authenticated admin identity endpoints
 adminAuthRouter.post('/admin/auth/logout', requireAdmin, logoutAdmin);
 adminAuthRouter.get('/admin/auth/me', requireAdmin, getAdminProfile);
+adminAuthRouter.put('/admin/auth/admin-mobile', requireAdmin, updateAdminMobile);
 adminAuthRouter.post('/admin/staging/demo-admin', requireAdmin, provisionStagingDemoAdmin);

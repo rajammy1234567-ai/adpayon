@@ -229,8 +229,8 @@ export async function loginAdmin(req: Request, res: Response): Promise<void> {
     issuer: 'adpayon-admin-api',
   });
 
-  // 6. Dispatch 2FA OTP to registered admin mobile
-  const otpResult = await createAndSendOtp(user.mobile!, 'LOGIN');
+  // 6. Dispatch 2FA OTP to registered admin mobile using isolated ADMIN_MFA purpose
+  const otpResult = await createAndSendOtp(user.mobile!, 'ADMIN_MFA', req.ip);
   if (!otpResult.success) {
     logger.error({ mobile: normalizedMobile, err: otpResult.error }, 'Failed to dispatch admin 2FA OTP');
     res.status(500).json({
@@ -305,8 +305,8 @@ export async function verifyAdminMfa(req: Request, res: Response): Promise<void>
     return;
   }
 
-  // 3. Verify OTP challenge
-  const otpResult = await verifyOtpChallenge(user.mobile!, otp, 'LOGIN');
+  // 3. Verify OTP challenge bound strictly to ADMIN_MFA purpose
+  const otpResult = await verifyOtpChallenge(user.mobile!, otp, 'ADMIN_MFA', req.ip);
   if (!otpResult.success) {
     res.status(400).json({
       success: false,
@@ -378,6 +378,87 @@ export async function getAdminProfile(req: AuthenticatedRequest, res: Response):
     data: {
       admin: sanitizeAdminProfile(user),
     },
+  });
+}
+
+const updateAdminMobileSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required'),
+  newMobile: z.string().trim(),
+});
+
+/**
+ * PUT /api/admin/auth/admin-mobile
+ * Allows an authenticated full Owner/Super-Admin (never Demo Admin) to configure
+ * their actual registered administrator mobile number after password re-verification.
+ */
+export async function updateAdminMobile(req: AuthenticatedRequest, res: Response): Promise<void> {
+  const parsed = updateAdminMobileSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', details: parsed.error.format() },
+    });
+    return;
+  }
+
+  let normalizedMobile: string;
+  try {
+    normalizedMobile = normalizeIndianMobile(parsed.data.newMobile);
+  } catch (err: any) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_MOBILE', message: err.message },
+    });
+    return;
+  }
+
+  const adminUser = await User.findById(req.user!._id).select('+passwordHash');
+  if (!adminUser || adminUser.role !== 'ADMIN' || adminUser.status !== 'ACTIVE') {
+    res.status(403).json({
+      success: false,
+      error: { code: 'FORBIDDEN', message: 'Administrator account inactive or unauthorized' },
+    });
+    return;
+  }
+
+  const isPasswordValid = await verifyPassword(adminUser.passwordHash, parsed.data.currentPassword);
+  if (!isPasswordValid) {
+    res.status(401).json({
+      success: false,
+      error: { code: 'INVALID_CREDENTIALS', message: 'Current password verification failed' },
+    });
+    return;
+  }
+
+  const conflict = await User.findOne({ mobile: normalizedMobile, _id: { $ne: adminUser._id } });
+  if (conflict) {
+    res.status(409).json({
+      success: false,
+      error: { code: 'MOBILE_EXISTS', message: 'This mobile number is already associated with another account' },
+    });
+    return;
+  }
+
+  const previousMobile = adminUser.mobile;
+  adminUser.mobile = normalizedMobile;
+  await adminUser.save();
+
+  await AdminAuditLog.create({
+    adminId: adminUser._id,
+    action: 'ADMIN_MOBILE_UPDATED',
+    targetEntity: 'User',
+    targetId: adminUser._id.toString(),
+    details: {
+      previousMobileMasked: previousMobile ? `${previousMobile.slice(0, 4)}••••${previousMobile.slice(-2)}` : null,
+      newMobileMasked: `${normalizedMobile.slice(0, 4)}••••${normalizedMobile.slice(-2)}`,
+    },
+    ipAddress: req.ip || '127.0.0.1',
+  });
+
+  res.status(200).json({
+    success: true,
+    message: 'Administrator mobile number updated successfully.',
+    data: { admin: sanitizeAdminProfile(adminUser) },
   });
 }
 
