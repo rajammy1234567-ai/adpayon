@@ -110,6 +110,25 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
       parseCustomGatewayResponse(502, 'Bad Gateway').accepted,
       false
     );
+    // Exact verified live gateway JSON array response
+    const liveArrayRes = parseCustomGatewayResponse(
+      200,
+      '[{"msg":"successfully submitted","cost":1,"msgid":"296009356","status":"success"}]'
+    );
+    assert.equal(liveArrayRes.accepted, true);
+    assert.equal(liveArrayRes.messageId, '296009356');
+
+    // Empty, malformed, or error JSON arrays must be rejected
+    assert.equal(parseCustomGatewayResponse(200, '[]').accepted, false);
+    assert.equal(parseCustomGatewayResponse(200, '[123]').accepted, false);
+    assert.equal(
+      parseCustomGatewayResponse(200, JSON.stringify([{ status: 'error', msg: 'Invalid API key' }])).accepted,
+      false
+    );
+    assert.equal(
+      parseCustomGatewayResponse(200, JSON.stringify([{ msg: 'Invalid API key' }])).accepted,
+      false
+    );
   });
 
   it('6. Handles provider timeout without retrying (single GET call only)', async () => {
@@ -276,7 +295,7 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
     assert.match(redirectRes.error || '', /redirect/i);
   });
 
-  it('8d. Rejects CUSTOM_SMS_ALLOW_INSECURE_HTTP=true in production and client_staging; allows isolated test/sandbox only', () => {
+  it('8d. Rejects CUSTOM_SMS_ALLOW_INSECURE_HTTP=true in production; requires allowlist in client_staging', async () => {
     const prevProvider = env.SMS_PROVIDER;
     const prevAppEnv = env.APP_ENV;
     const prevNodeEnv = env.NODE_ENV;
@@ -286,6 +305,7 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
     const prevPe = env.CUSTOM_SMS_PE_ID;
     const prevTpl = env.CUSTOM_SMS_TEMPLATE_ID;
     const prevAllowHttp = env.CUSTOM_SMS_ALLOW_INSECURE_HTTP;
+    const prevAllowlist = env.CUSTOM_SMS_STAGING_HTTP_ALLOWLIST;
     try {
       (env as any).SMS_PROVIDER = 'custom_gateway';
       (env as any).CUSTOM_SMS_BASE_URL = 'http://88.198.65.19';
@@ -294,23 +314,24 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
       (env as any).CUSTOM_SMS_PE_ID = '1701175923900521739';
       (env as any).CUSTOM_SMS_TEMPLATE_ID = '1777179680635277028';
       (env as any).CUSTOM_SMS_ALLOW_INSECURE_HTTP = true;
+      (env as any).CUSTOM_SMS_STAGING_HTTP_ALLOWLIST = '9876543210';
 
-      // Production must fail closed even if CUSTOM_SMS_ALLOW_INSECURE_HTTP=true
+      // Production must fail closed even if CUSTOM_SMS_ALLOW_INSECURE_HTTP=true and allowlist is set
       setSmsProviderForTesting(null);
       (env as any).APP_ENV = 'production';
       (env as any).NODE_ENV = 'production';
       assert.equal(getSmsProvider().name, 'FailClosedSmsProvider');
 
-      // Public client_staging must also fail closed even if CUSTOM_SMS_ALLOW_INSECURE_HTTP=true
+      // client_staging without allowlist must fail closed
       setSmsProviderForTesting(null);
       (env as any).APP_ENV = 'client_staging';
       (env as any).NODE_ENV = 'production';
+      (env as any).CUSTOM_SMS_STAGING_HTTP_ALLOWLIST = '';
       assert.equal(getSmsProvider().name, 'FailClosedSmsProvider');
 
-      // Isolated test environment with explicit opt-in uses CustomGatewaySmsProvider
+      // client_staging WITH allowlist enables CustomGatewaySmsProvider strictly for allowlisted numbers
       setSmsProviderForTesting(null);
-      (env as any).APP_ENV = 'test';
-      (env as any).NODE_ENV = 'test';
+      (env as any).CUSTOM_SMS_STAGING_HTTP_ALLOWLIST = '9876543210';
       assert.equal(getSmsProvider().name, 'CustomGatewaySmsProvider');
 
       const diag = getSmsProviderDiagnostics();
@@ -318,8 +339,42 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
       assert.equal(diag.customGatewayHttpsValid, false);
       assert.equal(diag.customGatewayInsecureHttpAllowed, true);
       assert.equal(diag.customGatewayHttpValid, true);
+      assert.equal(diag.stagingHttpAllowlistCount, 1);
       assert.equal(diag.transportProtocol, 'http:');
       assert.equal(JSON.stringify(diag).includes('dummy-test-key'), false);
+
+      // Verify allowlist enforcement & all 4 OTP purposes (REGISTRATION, LOGIN, PASSWORD_RESET, ADMIN_MFA)
+      const mockFetch = (async () =>
+        new Response(
+          JSON.stringify([{ msg: 'successfully submitted', cost: 1, msgid: '296009356', status: 'success' }]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      const restrictedProvider = new CustomGatewaySmsProvider(
+        {
+          baseUrl: 'http://88.198.65.19',
+          endpointPath: '/v2/sendSMS',
+          username: 'kreditbridge',
+          apiKey: 'dummy-test-key',
+          senderId: 'ADPYON',
+          smsType: 'TRANS',
+          peId: '1701175923900521739',
+          templateId: '1777179680635277028',
+          allowInsecureHttp: true,
+          allowedHttpRecipients: ['9876543210'],
+        },
+        mockFetch
+      );
+
+      const blockedRes = await restrictedProvider.sendOtp('9123456789', '482913', 'LOGIN');
+      assert.equal(blockedRes.success, false);
+      assert.match(blockedRes.error || '', /not authorized/i);
+
+      for (const purpose of ['REGISTRATION', 'LOGIN', 'PASSWORD_RESET', 'ADMIN_MFA']) {
+        const okRes = await restrictedProvider.sendOtp('9876543210', '482913', purpose);
+        assert.equal(okRes.success, true);
+        assert.equal(okRes.messageId, '296009356');
+      }
     } finally {
       setSmsProviderForTesting(null);
       (env as any).SMS_PROVIDER = prevProvider;
@@ -331,6 +386,7 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
       (env as any).CUSTOM_SMS_PE_ID = prevPe;
       (env as any).CUSTOM_SMS_TEMPLATE_ID = prevTpl;
       (env as any).CUSTOM_SMS_ALLOW_INSECURE_HTTP = prevAllowHttp;
+      (env as any).CUSTOM_SMS_STAGING_HTTP_ALLOWLIST = prevAllowlist;
     }
   });
 });

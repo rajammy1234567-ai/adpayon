@@ -51,17 +51,32 @@ class ClientStagingOtpProvider implements ISmsProvider {
 
 const clientStagingOtpProvider = new ClientStagingOtpProvider();
 
-function isPublicOrProductionRuntime(): boolean {
+function isProductionRuntime(): boolean {
   return (
-    env.NODE_ENV === 'production' ||
     env.APP_ENV === 'production' ||
-    env.APP_ENV === 'client_staging' ||
-    env.APP_ENV === 'staging'
+    (env.NODE_ENV === 'production' &&
+      env.APP_ENV !== 'client_staging' &&
+      env.APP_ENV !== 'staging' &&
+      env.APP_ENV !== 'test' &&
+      env.APP_ENV !== 'sandbox')
   );
 }
 
+function getStagingHttpAllowlist(): string[] {
+  return (env.CUSTOM_SMS_STAGING_HTTP_ALLOWLIST || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 function isInsecureHttpAllowedForCustomGateway(): boolean {
-  return env.CUSTOM_SMS_ALLOW_INSECURE_HTTP === true && !isPublicOrProductionRuntime();
+  if (env.CUSTOM_SMS_ALLOW_INSECURE_HTTP !== true || isProductionRuntime()) {
+    return false;
+  }
+  if (env.APP_ENV === 'client_staging' || env.APP_ENV === 'staging') {
+    return getStagingHttpAllowlist().length > 0;
+  }
+  return true;
 }
 
 const failClosedProvider = new FailClosedSmsProvider();
@@ -128,12 +143,26 @@ export function getSmsProvider(): ISmsProvider {
       }
       try {
         const allowInsecureHttp = isInsecureHttpAllowedForCustomGateway();
-        if (env.CUSTOM_SMS_ALLOW_INSECURE_HTTP && isPublicOrProductionRuntime()) {
+        if (env.CUSTOM_SMS_ALLOW_INSECURE_HTTP && isProductionRuntime()) {
           logger.error(
-            'CUSTOM_SMS_ALLOW_INSECURE_HTTP=true is strictly prohibited in production and public client_staging. Failing closed.'
+            'CUSTOM_SMS_ALLOW_INSECURE_HTTP=true is strictly prohibited in production. Failing closed.'
           );
           return failClosedProvider;
         }
+        if (
+          env.CUSTOM_SMS_ALLOW_INSECURE_HTTP &&
+          (env.APP_ENV === 'client_staging' || env.APP_ENV === 'staging') &&
+          getStagingHttpAllowlist().length === 0
+        ) {
+          logger.error(
+            'CUSTOM_SMS_ALLOW_INSECURE_HTTP=true in staging requires non-empty CUSTOM_SMS_STAGING_HTTP_ALLOWLIST. Failing closed.'
+          );
+          return failClosedProvider;
+        }
+        const allowedHttpRecipients =
+          env.APP_ENV === 'client_staging' || env.APP_ENV === 'staging'
+            ? getStagingHttpAllowlist()
+            : undefined;
         customGatewayInstance = new CustomGatewaySmsProvider({
           baseUrl: env.CUSTOM_SMS_BASE_URL,
           endpointPath: env.CUSTOM_SMS_ENDPOINT_PATH,
@@ -146,6 +175,7 @@ export function getSmsProvider(): ISmsProvider {
           numberFormat: env.CUSTOM_SMS_NUMBER_FORMAT,
           timeoutMs: env.CUSTOM_SMS_TIMEOUT_MS,
           allowInsecureHttp,
+          allowedHttpRecipients,
         });
       } catch (err: unknown) {
         logger.error(
@@ -247,6 +277,7 @@ export function getSmsProviderDiagnostics() {
     customGatewayHttpsValid: httpsValid,
     customGatewayInsecureHttpAllowed: allowInsecureHttp,
     customGatewayHttpValid: httpAllowedAndValid,
+    stagingHttpAllowlistCount: getStagingHttpAllowlist().length,
     transportProtocol,
     gatewayHost,
     endpointPath: env.CUSTOM_SMS_ENDPOINT_PATH,

@@ -94,6 +94,7 @@ const envSchema = z
       .string()
       .default('false')
       .transform((val) => val === 'true' || val === '1'),
+    CUSTOM_SMS_STAGING_HTTP_ALLOWLIST: z.string().optional(),
     MSG91_AUTH_KEY: z.string().optional(),
     MSG91_DLT_TE_ID: z.string().optional(),
     MSG91_SENDER_ID: z.string().optional(),
@@ -124,18 +125,31 @@ const envSchema = z
     NEWSDATA_REFRESH_INTERVAL_MINUTES: z.coerce.number().int().min(5).default(30),
   })
   .superRefine((data, ctx) => {
-    if (
-      data.CUSTOM_SMS_ALLOW_INSECURE_HTTP &&
-      (data.NODE_ENV === 'production' ||
+    if (data.CUSTOM_SMS_ALLOW_INSECURE_HTTP) {
+      const isProduction =
         data.APP_ENV === 'production' ||
-        data.APP_ENV === 'client_staging' ||
-        data.APP_ENV === 'staging')
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['CUSTOM_SMS_ALLOW_INSECURE_HTTP'],
-        message: 'CUSTOM_SMS_ALLOW_INSECURE_HTTP is strictly prohibited in production and public client_staging environments',
-      });
+        (data.NODE_ENV === 'production' &&
+          data.APP_ENV !== 'client_staging' &&
+          data.APP_ENV !== 'staging' &&
+          data.APP_ENV !== 'test' &&
+          data.APP_ENV !== 'sandbox');
+      if (isProduction) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['CUSTOM_SMS_ALLOW_INSECURE_HTTP'],
+          message: 'CUSTOM_SMS_ALLOW_INSECURE_HTTP is strictly prohibited in production',
+        });
+      } else if (
+        (data.APP_ENV === 'client_staging' || data.APP_ENV === 'staging') &&
+        (!data.CUSTOM_SMS_STAGING_HTTP_ALLOWLIST || data.CUSTOM_SMS_STAGING_HTTP_ALLOWLIST.trim() === '')
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['CUSTOM_SMS_STAGING_HTTP_ALLOWLIST'],
+          message:
+            'CUSTOM_SMS_STAGING_HTTP_ALLOWLIST is required when CUSTOM_SMS_ALLOW_INSECURE_HTTP=true in staging',
+        });
+      }
     }
 
     if (data.TERMINAL_OTP_ENABLED) {

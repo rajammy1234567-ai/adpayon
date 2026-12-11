@@ -15,6 +15,7 @@ export interface CustomGatewaySmsConfig {
   numberFormat?: CustomSmsNumberFormat;
   timeoutMs?: number;
   allowInsecureHttp?: boolean;
+  allowedHttpRecipients?: string[];
 }
 
 export interface ParsedGatewayResponse {
@@ -126,10 +127,19 @@ export function parseCustomGatewayResponse(httpStatus: number, rawBody: string):
   }
 
   try {
-    const json = JSON.parse(trimmed) as Record<string, any>;
+    const parsedJson = JSON.parse(trimmed) as unknown;
+    if (Array.isArray(parsedJson) && parsedJson.length === 0) {
+      return { accepted: false, error: 'SMS gateway returned an empty response array' };
+    }
+    const firstItem = Array.isArray(parsedJson) ? parsedJson[0] : parsedJson;
+    if (!firstItem || typeof firstItem !== 'object' || Array.isArray(firstItem)) {
+      return { accepted: false, error: 'SMS gateway returned a malformed JSON response' };
+    }
+    const json = firstItem as Record<string, any>;
     const statusText = String(json.status ?? json.Status ?? '').trim().toLowerCase();
     const errorCode = json.ErrorCode ?? json.errorCode ?? json.errcode;
     const errorText = json.ErrorMessage ?? json.errorMessage ?? json.error ?? json.errormsg;
+    const msgText = typeof json.msg === 'string' ? json.msg.trim() : typeof json.message === 'string' ? json.message.trim() : '';
 
     if (json.success === false) {
       return { accepted: false, error: 'SMS gateway reported failure' };
@@ -146,6 +156,13 @@ export function parseCustomGatewayResponse(httpStatus: number, rawBody: string):
     }
     if (typeof errorText === 'string' && errorText.trim() !== '') {
       return { accepted: false, error: 'SMS gateway returned an error message' };
+    }
+    if (
+      msgText &&
+      !['success', 'ok', 'accepted', 'submitted', 'sent', 'queued'].includes(statusText) &&
+      /\b(error|fail|failed|invalid|unauthori[sz]ed|denied|insufficient|reject|rejected|blocked)\b/i.test(msgText)
+    ) {
+      return { accepted: false, error: 'SMS gateway rejected message' };
     }
 
     const rawId =
@@ -205,6 +222,7 @@ export class CustomGatewaySmsProvider implements ISmsProvider {
   private readonly endpointUrl: URL;
   private readonly numberFormat: CustomSmsNumberFormat;
   private readonly timeoutMs: number;
+  private readonly allowedHttpRecipients: Set<string> | null;
 
   constructor(
     private readonly config: CustomGatewaySmsConfig,
@@ -225,6 +243,12 @@ export class CustomGatewaySmsProvider implements ISmsProvider {
     });
     this.numberFormat = config.numberFormat || '10_digit';
     this.timeoutMs = config.timeoutMs || 8000;
+    this.allowedHttpRecipients = Array.isArray(config.allowedHttpRecipients)
+      ? new Set(
+          config.allowedHttpRecipients
+            .map((m) => formatIndianMobileForGateway(m, '10_digit'))
+        )
+      : null;
   }
 
   public buildRequestUrl(mobile: string, otp: string): string {
@@ -252,6 +276,21 @@ export class CustomGatewaySmsProvider implements ISmsProvider {
     let maskedMobile: string;
 
     try {
+      const tenDigitMobile = formatIndianMobileForGateway(mobile, '10_digit');
+      if (
+        this.endpointUrl.protocol === 'http:' &&
+        this.allowedHttpRecipients !== null &&
+        !this.allowedHttpRecipients.has(tenDigitMobile)
+      ) {
+        logger.warn(
+          { provider: this.name, purpose, mobile: `${tenDigitMobile.slice(0, 2)}••••••${tenDigitMobile.slice(-2)}` },
+          'Blocked HTTP SMS dispatch to non-allowlisted mobile in staging HTTP testing mode'
+        );
+        return {
+          success: false,
+          error: 'Recipient mobile is not authorized for staging HTTP SMS testing',
+        };
+      }
       const formatted = formatIndianMobileForGateway(mobile, this.numberFormat);
       maskedMobile = `${formatted.slice(0, 2)}••••••${formatted.slice(-2)}`;
       requestUrl = this.buildRequestUrl(mobile, otp);
