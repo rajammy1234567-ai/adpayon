@@ -8,6 +8,7 @@ import {
   formatIndianMobileForGateway,
   parseCustomGatewayResponse,
   redactGatewaySecrets,
+  validateGatewayUrl,
   validateHttpsGatewayUrl,
 } from '../src/services/sms/customGatewaySmsProvider';
 import { getSmsProvider, getSmsProviderDiagnostics, setSmsProviderForTesting } from '../src/services/sms';
@@ -205,6 +206,125 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
       (env as any).CUSTOM_SMS_API_KEY = prevKey;
       (env as any).CUSTOM_SMS_PE_ID = prevPe;
       (env as any).CUSTOM_SMS_TEMPLATE_ID = prevTpl;
+    }
+  });
+
+  it('8c. Allows opt-in HTTP gateway compatibility for isolated staging only and rejects redirects', async () => {
+    assert.throws(
+      () => validateGatewayUrl('http://88.198.65.19', '/v2/sendSMS', { allowInsecureHttp: false }),
+      /must use HTTPS/
+    );
+    const allowed = validateGatewayUrl('http://88.198.65.19', '/v2/sendSMS', { allowInsecureHttp: true });
+    assert.equal(allowed.toString(), 'http://88.198.65.19/v2/sendSMS');
+
+    let capturedRedirectMode: string | undefined;
+    let capturedUrl = '';
+    const mockFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      capturedUrl = String(url);
+      capturedRedirectMode = init?.redirect;
+      return new Response(JSON.stringify({ status: 'success', msgid: 'http-gw-201' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const provider = new CustomGatewaySmsProvider(
+      {
+        baseUrl: 'http://88.198.65.19',
+        endpointPath: '/v2/sendSMS',
+        username: 'kreditbridge',
+        apiKey: 'dummy-test-key',
+        senderId: 'ADPYON',
+        smsType: 'TRANS',
+        peId: '1701175923900521739',
+        templateId: '1777179680635277028',
+        allowInsecureHttp: true,
+      },
+      mockFetch
+    );
+
+    const okRes = await provider.sendOtp('9876543210', '654321', 'LOGIN');
+    assert.equal(okRes.success, true);
+    assert.equal(okRes.messageId, 'http-gw-201');
+    assert.equal(capturedRedirectMode, 'error');
+    const parsedUrl = new URL(capturedUrl);
+    assert.equal(parsedUrl.origin, 'http://88.198.65.19');
+    assert.equal(parsedUrl.pathname, '/v2/sendSMS');
+
+    const redirectFetch = (async () =>
+      ({
+        status: 302,
+        redirected: true,
+        text: async () => '',
+      } as unknown as Response)) as typeof fetch;
+    const redirectProvider = new CustomGatewaySmsProvider(
+      {
+        baseUrl: 'http://88.198.65.19',
+        endpointPath: '/v2/sendSMS',
+        username: 'kreditbridge',
+        apiKey: 'dummy-test-key',
+        senderId: 'ADPYON',
+        smsType: 'TRANS',
+        peId: '1701175923900521739',
+        templateId: '1777179680635277028',
+        allowInsecureHttp: true,
+      },
+      redirectFetch
+    );
+    const redirectRes = await redirectProvider.sendOtp('9876543210', '654321', 'LOGIN');
+    assert.equal(redirectRes.success, false);
+    assert.match(redirectRes.error || '', /redirect/i);
+  });
+
+  it('8d. Rejects CUSTOM_SMS_ALLOW_INSECURE_HTTP=true in production and enables it in client_staging only', () => {
+    const prevProvider = env.SMS_PROVIDER;
+    const prevAppEnv = env.APP_ENV;
+    const prevNodeEnv = env.NODE_ENV;
+    const prevBase = env.CUSTOM_SMS_BASE_URL;
+    const prevUser = env.CUSTOM_SMS_USERNAME;
+    const prevKey = env.CUSTOM_SMS_API_KEY;
+    const prevPe = env.CUSTOM_SMS_PE_ID;
+    const prevTpl = env.CUSTOM_SMS_TEMPLATE_ID;
+    const prevAllowHttp = env.CUSTOM_SMS_ALLOW_INSECURE_HTTP;
+    try {
+      (env as any).SMS_PROVIDER = 'custom_gateway';
+      (env as any).CUSTOM_SMS_BASE_URL = 'http://88.198.65.19';
+      (env as any).CUSTOM_SMS_USERNAME = 'kreditbridge';
+      (env as any).CUSTOM_SMS_API_KEY = 'dummy-test-key';
+      (env as any).CUSTOM_SMS_PE_ID = '1701175923900521739';
+      (env as any).CUSTOM_SMS_TEMPLATE_ID = '1777179680635277028';
+      (env as any).CUSTOM_SMS_ALLOW_INSECURE_HTTP = true;
+
+      // Production must fail closed even if CUSTOM_SMS_ALLOW_INSECURE_HTTP=true
+      setSmsProviderForTesting(null);
+      (env as any).APP_ENV = 'production';
+      (env as any).NODE_ENV = 'production';
+      assert.equal(getSmsProvider().name, 'FailClosedSmsProvider');
+
+      // client_staging with explicit opt-in uses CustomGatewaySmsProvider
+      setSmsProviderForTesting(null);
+      (env as any).APP_ENV = 'client_staging';
+      (env as any).NODE_ENV = 'production';
+      assert.equal(getSmsProvider().name, 'CustomGatewaySmsProvider');
+
+      const diag = getSmsProviderDiagnostics();
+      assert.equal(diag.selectedProvider, 'CustomGatewaySmsProvider');
+      assert.equal(diag.customGatewayHttpsValid, false);
+      assert.equal(diag.customGatewayInsecureHttpAllowed, true);
+      assert.equal(diag.customGatewayHttpValid, true);
+      assert.equal(diag.transportProtocol, 'http:');
+      assert.equal(JSON.stringify(diag).includes('dummy-test-key'), false);
+    } finally {
+      setSmsProviderForTesting(null);
+      (env as any).SMS_PROVIDER = prevProvider;
+      (env as any).APP_ENV = prevAppEnv;
+      (env as any).NODE_ENV = prevNodeEnv;
+      (env as any).CUSTOM_SMS_BASE_URL = prevBase;
+      (env as any).CUSTOM_SMS_USERNAME = prevUser;
+      (env as any).CUSTOM_SMS_API_KEY = prevKey;
+      (env as any).CUSTOM_SMS_PE_ID = prevPe;
+      (env as any).CUSTOM_SMS_TEMPLATE_ID = prevTpl;
+      (env as any).CUSTOM_SMS_ALLOW_INSECURE_HTTP = prevAllowHttp;
     }
   });
 });

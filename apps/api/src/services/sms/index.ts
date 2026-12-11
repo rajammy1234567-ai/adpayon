@@ -1,7 +1,11 @@
 import { ISmsProvider, SendSmsResult } from './smsProvider.interface';
 import { DevOtpProvider, devOtpProvider } from './devOtpProvider';
 import { Msg91SmsProvider } from './msg91SmsProvider';
-import { CustomGatewaySmsProvider, validateHttpsGatewayUrl } from './customGatewaySmsProvider';
+import {
+  CustomGatewaySmsProvider,
+  validateGatewayUrl,
+  validateHttpsGatewayUrl,
+} from './customGatewaySmsProvider';
 import { MockSmsProvider, mockSmsProvider } from './mockSmsProvider';
 import { StagingManualOtpProvider } from './stagingManualOtpProvider';
 import { TerminalOtpProvider } from './terminalOtpProvider';
@@ -46,6 +50,21 @@ class ClientStagingOtpProvider implements ISmsProvider {
 }
 
 const clientStagingOtpProvider = new ClientStagingOtpProvider();
+
+function isProductionRuntime(): boolean {
+  return (
+    env.APP_ENV === 'production' ||
+    (env.NODE_ENV === 'production' &&
+      env.APP_ENV !== 'client_staging' &&
+      env.APP_ENV !== 'staging' &&
+      env.APP_ENV !== 'test' &&
+      env.APP_ENV !== 'sandbox')
+  );
+}
+
+function isInsecureHttpAllowedForCustomGateway(): boolean {
+  return env.CUSTOM_SMS_ALLOW_INSECURE_HTTP === true && !isProductionRuntime();
+}
 
 const failClosedProvider = new FailClosedSmsProvider();
 
@@ -110,6 +129,13 @@ export function getSmsProvider(): ISmsProvider {
         return failClosedProvider;
       }
       try {
+        const allowInsecureHttp = isInsecureHttpAllowedForCustomGateway();
+        if (env.CUSTOM_SMS_ALLOW_INSECURE_HTTP && isProductionRuntime()) {
+          logger.error(
+            'CUSTOM_SMS_ALLOW_INSECURE_HTTP=true is strictly prohibited in production. Failing closed.'
+          );
+          return failClosedProvider;
+        }
         customGatewayInstance = new CustomGatewaySmsProvider({
           baseUrl: env.CUSTOM_SMS_BASE_URL,
           endpointPath: env.CUSTOM_SMS_ENDPOINT_PATH,
@@ -121,6 +147,7 @@ export function getSmsProvider(): ISmsProvider {
           templateId: env.CUSTOM_SMS_TEMPLATE_ID,
           numberFormat: env.CUSTOM_SMS_NUMBER_FORMAT,
           timeoutMs: env.CUSTOM_SMS_TIMEOUT_MS,
+          allowInsecureHttp,
         });
       } catch (err: unknown) {
         logger.error(
@@ -185,14 +212,31 @@ export function getSmsProviderDiagnostics() {
   );
 
   let httpsValid = false;
+  let httpAllowedAndValid = false;
   let gatewayHost: string | null = null;
+  let transportProtocol: string | null = null;
+  const allowInsecureHttp = isInsecureHttpAllowedForCustomGateway();
+
   if (env.CUSTOM_SMS_BASE_URL) {
     try {
       const parsed = validateHttpsGatewayUrl(env.CUSTOM_SMS_BASE_URL, env.CUSTOM_SMS_ENDPOINT_PATH);
       httpsValid = true;
       gatewayHost = parsed.host;
+      transportProtocol = parsed.protocol;
     } catch {
       httpsValid = false;
+      if (allowInsecureHttp) {
+        try {
+          const parsedHttp = validateGatewayUrl(env.CUSTOM_SMS_BASE_URL, env.CUSTOM_SMS_ENDPOINT_PATH, {
+            allowInsecureHttp: true,
+          });
+          httpAllowedAndValid = true;
+          gatewayHost = parsedHttp.host;
+          transportProtocol = parsedHttp.protocol;
+        } catch {
+          httpAllowedAndValid = false;
+        }
+      }
     }
   }
 
@@ -203,6 +247,9 @@ export function getSmsProviderDiagnostics() {
     selectedProvider: active.name,
     customGatewayConfigured: hasAllCustomFields,
     customGatewayHttpsValid: httpsValid,
+    customGatewayInsecureHttpAllowed: allowInsecureHttp,
+    customGatewayHttpValid: httpAllowedAndValid,
+    transportProtocol,
     gatewayHost,
     endpointPath: env.CUSTOM_SMS_ENDPOINT_PATH,
     numberFormat: env.CUSTOM_SMS_NUMBER_FORMAT,
@@ -210,6 +257,8 @@ export function getSmsProviderDiagnostics() {
     warning:
       hasAllCustomFields && env.SMS_PROVIDER !== 'custom_gateway'
         ? 'CUSTOM_SMS_* variables detected but SMS_PROVIDER is not set to custom_gateway'
-        : undefined,
+        : httpAllowedAndValid
+          ? 'Insecure HTTP SMS gateway compatibility is active for isolated staging only; switch to HTTPS before production.'
+          : undefined,
   };
 }

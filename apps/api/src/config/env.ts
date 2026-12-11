@@ -90,6 +90,10 @@ const envSchema = z
     CUSTOM_SMS_TEMPLATE_ID: z.string().optional(),
     CUSTOM_SMS_NUMBER_FORMAT: z.enum(['10_digit', '91_prefix', 'e164']).default('10_digit'),
     CUSTOM_SMS_TIMEOUT_MS: z.coerce.number().int().min(1000).max(15000).default(8000),
+    CUSTOM_SMS_ALLOW_INSECURE_HTTP: z
+      .string()
+      .default('false')
+      .transform((val) => val === 'true' || val === '1'),
     MSG91_AUTH_KEY: z.string().optional(),
     MSG91_DLT_TE_ID: z.string().optional(),
     MSG91_SENDER_ID: z.string().optional(),
@@ -120,6 +124,22 @@ const envSchema = z
     NEWSDATA_REFRESH_INTERVAL_MINUTES: z.coerce.number().int().min(5).default(30),
   })
   .superRefine((data, ctx) => {
+    if (
+      data.CUSTOM_SMS_ALLOW_INSECURE_HTTP &&
+      (data.APP_ENV === 'production' ||
+        (data.NODE_ENV === 'production' &&
+          data.APP_ENV !== 'client_staging' &&
+          data.APP_ENV !== 'staging' &&
+          data.APP_ENV !== 'test' &&
+          data.APP_ENV !== 'sandbox'))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CUSTOM_SMS_ALLOW_INSECURE_HTTP'],
+        message: 'CUSTOM_SMS_ALLOW_INSECURE_HTTP is strictly prohibited in production',
+      });
+    }
+
     if (data.TERMINAL_OTP_ENABLED) {
       if (data.NODE_ENV === 'production' || data.APP_ENV === 'client_staging' || data.APP_ENV === 'staging') {
         ctx.addIssue({

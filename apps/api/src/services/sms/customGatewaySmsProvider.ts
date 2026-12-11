@@ -14,6 +14,7 @@ export interface CustomGatewaySmsConfig {
   templateId: string;
   numberFormat?: CustomSmsNumberFormat;
   timeoutMs?: number;
+  allowInsecureHttp?: boolean;
 }
 
 export interface ParsedGatewayResponse {
@@ -68,9 +69,15 @@ export function buildRegisteredOtpMessage(otp: string): string {
 }
 
 /**
- * Enforces strict HTTPS transport without embedded credentials or silent HTTP fallback.
+ * Validates the custom SMS gateway URL.
+ * Enforces strict HTTPS by default; HTTP is permitted only when allowInsecureHttp is explicitly true
+ * for isolated staging tests. Rejects embedded credentials and unexpected URL parts.
  */
-export function validateHttpsGatewayUrl(rawBaseUrl: string, endpointPath: string): URL {
+export function validateGatewayUrl(
+  rawBaseUrl: string,
+  endpointPath: string,
+  options?: { allowInsecureHttp?: boolean }
+): URL {
   if (!rawBaseUrl || rawBaseUrl.trim() === '') {
     throw new Error('CUSTOM_SMS_BASE_URL is required');
   }
@@ -80,15 +87,29 @@ export function validateHttpsGatewayUrl(rawBaseUrl: string, endpointPath: string
   } catch {
     throw new Error('CUSTOM_SMS_BASE_URL is not a valid URL');
   }
-  if (parsed.protocol !== 'https:') {
+
+  const allowInsecureHttp = options?.allowInsecureHttp === true;
+  if (parsed.protocol === 'https:') {
+    // Allowed
+  } else if (parsed.protocol === 'http:' && allowInsecureHttp) {
+    // Explicitly opted-in HTTP compatibility for isolated staging tests only
+  } else {
     throw new Error('CUSTOM_SMS_BASE_URL must use HTTPS with valid TLS');
   }
+
   if (parsed.username || parsed.password) {
     throw new Error('CUSTOM_SMS_BASE_URL must not contain embedded credentials');
   }
 
   const normalizedPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
   return new URL(normalizedPath, parsed.origin);
+}
+
+/**
+ * Enforces strict HTTPS transport without embedded credentials or silent HTTP fallback.
+ */
+export function validateHttpsGatewayUrl(rawBaseUrl: string, endpointPath: string): URL {
+  return validateGatewayUrl(rawBaseUrl, endpointPath, { allowInsecureHttp: false });
 }
 
 /**
@@ -199,7 +220,9 @@ export class CustomGatewaySmsProvider implements ISmsProvider {
       throw new Error('CustomGatewaySmsProvider initialization failed: senderId, smsType, peId, and templateId are required');
     }
 
-    this.endpointUrl = validateHttpsGatewayUrl(config.baseUrl, config.endpointPath || '/v2/sendSMS');
+    this.endpointUrl = validateGatewayUrl(config.baseUrl, config.endpointPath || '/v2/sendSMS', {
+      allowInsecureHttp: config.allowInsecureHttp === true,
+    });
     this.numberFormat = config.numberFormat || '10_digit';
     this.timeoutMs = config.timeoutMs || 8000;
   }
@@ -246,18 +269,39 @@ export class CustomGatewaySmsProvider implements ISmsProvider {
       purpose,
     };
 
+    const parsedRequestUrl = new URL(requestUrl);
+    if (
+      parsedRequestUrl.origin !== this.endpointUrl.origin ||
+      parsedRequestUrl.pathname !== this.endpointUrl.pathname
+    ) {
+      logger.error(logContext, 'Custom SMS gateway request URL mismatched configured host/endpoint');
+      return { success: false, error: 'SMS gateway host or endpoint mismatch' };
+    }
+
     const controller = new AbortController();
     const timeoutHandle = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
       const response = await this.fetchFn(requestUrl, {
         method: 'GET',
+        redirect: 'error',
         signal: controller.signal,
         headers: {
           Accept: 'application/json, text/plain;q=0.9',
         },
       });
       clearTimeout(timeoutHandle);
+
+      if (response.redirected || (response.status >= 300 && response.status < 400)) {
+        logger.error(
+          { ...logContext, httpStatus: response.status },
+          'Custom SMS gateway attempted redirect; rejected for security'
+        );
+        return {
+          success: false,
+          error: 'SMS gateway redirects are not permitted',
+        };
+      }
 
       const rawBody = await response.text();
       const parsed = parseCustomGatewayResponse(response.status, rawBody);
