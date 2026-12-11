@@ -276,7 +276,7 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
     assert.match(redirectRes.error || '', /redirect/i);
   });
 
-  it('8d. Rejects CUSTOM_SMS_ALLOW_INSECURE_HTTP=true in production and enables it in client_staging only', () => {
+  it('8d. Rejects CUSTOM_SMS_ALLOW_INSECURE_HTTP=true in production and client_staging; allows isolated test/sandbox only', () => {
     const prevProvider = env.SMS_PROVIDER;
     const prevAppEnv = env.APP_ENV;
     const prevNodeEnv = env.NODE_ENV;
@@ -301,10 +301,16 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
       (env as any).NODE_ENV = 'production';
       assert.equal(getSmsProvider().name, 'FailClosedSmsProvider');
 
-      // client_staging with explicit opt-in uses CustomGatewaySmsProvider
+      // Public client_staging must also fail closed even if CUSTOM_SMS_ALLOW_INSECURE_HTTP=true
       setSmsProviderForTesting(null);
       (env as any).APP_ENV = 'client_staging';
       (env as any).NODE_ENV = 'production';
+      assert.equal(getSmsProvider().name, 'FailClosedSmsProvider');
+
+      // Isolated test environment with explicit opt-in uses CustomGatewaySmsProvider
+      setSmsProviderForTesting(null);
+      (env as any).APP_ENV = 'test';
+      (env as any).NODE_ENV = 'test';
       assert.equal(getSmsProvider().name, 'CustomGatewaySmsProvider');
 
       const diag = getSmsProviderDiagnostics();

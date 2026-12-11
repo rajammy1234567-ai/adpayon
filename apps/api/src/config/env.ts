@@ -126,17 +126,15 @@ const envSchema = z
   .superRefine((data, ctx) => {
     if (
       data.CUSTOM_SMS_ALLOW_INSECURE_HTTP &&
-      (data.APP_ENV === 'production' ||
-        (data.NODE_ENV === 'production' &&
-          data.APP_ENV !== 'client_staging' &&
-          data.APP_ENV !== 'staging' &&
-          data.APP_ENV !== 'test' &&
-          data.APP_ENV !== 'sandbox'))
+      (data.NODE_ENV === 'production' ||
+        data.APP_ENV === 'production' ||
+        data.APP_ENV === 'client_staging' ||
+        data.APP_ENV === 'staging')
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['CUSTOM_SMS_ALLOW_INSECURE_HTTP'],
-        message: 'CUSTOM_SMS_ALLOW_INSECURE_HTTP is strictly prohibited in production',
+        message: 'CUSTOM_SMS_ALLOW_INSECURE_HTTP is strictly prohibited in production and public client_staging environments',
       });
     }
 

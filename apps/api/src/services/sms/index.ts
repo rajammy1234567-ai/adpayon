@@ -51,19 +51,17 @@ class ClientStagingOtpProvider implements ISmsProvider {
 
 const clientStagingOtpProvider = new ClientStagingOtpProvider();
 
-function isProductionRuntime(): boolean {
+function isPublicOrProductionRuntime(): boolean {
   return (
+    env.NODE_ENV === 'production' ||
     env.APP_ENV === 'production' ||
-    (env.NODE_ENV === 'production' &&
-      env.APP_ENV !== 'client_staging' &&
-      env.APP_ENV !== 'staging' &&
-      env.APP_ENV !== 'test' &&
-      env.APP_ENV !== 'sandbox')
+    env.APP_ENV === 'client_staging' ||
+    env.APP_ENV === 'staging'
   );
 }
 
 function isInsecureHttpAllowedForCustomGateway(): boolean {
-  return env.CUSTOM_SMS_ALLOW_INSECURE_HTTP === true && !isProductionRuntime();
+  return env.CUSTOM_SMS_ALLOW_INSECURE_HTTP === true && !isPublicOrProductionRuntime();
 }
 
 const failClosedProvider = new FailClosedSmsProvider();
@@ -130,9 +128,9 @@ export function getSmsProvider(): ISmsProvider {
       }
       try {
         const allowInsecureHttp = isInsecureHttpAllowedForCustomGateway();
-        if (env.CUSTOM_SMS_ALLOW_INSECURE_HTTP && isProductionRuntime()) {
+        if (env.CUSTOM_SMS_ALLOW_INSECURE_HTTP && isPublicOrProductionRuntime()) {
           logger.error(
-            'CUSTOM_SMS_ALLOW_INSECURE_HTTP=true is strictly prohibited in production. Failing closed.'
+            'CUSTOM_SMS_ALLOW_INSECURE_HTTP=true is strictly prohibited in production and public client_staging. Failing closed.'
           );
           return failClosedProvider;
         }
