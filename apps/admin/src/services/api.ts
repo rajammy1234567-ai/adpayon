@@ -29,13 +29,21 @@ export class ApiError extends Error {
   public code?: string;
   public details?: any;
   public fieldErrors?: Record<string, string>;
+  public retryAfterSeconds?: number;
 
-  constructor(message: string, code?: string, details?: any, fieldErrors?: Record<string, string>) {
+  constructor(
+    message: string,
+    code?: string,
+    details?: any,
+    fieldErrors?: Record<string, string>,
+    retryAfterSeconds?: number
+  ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.details = details;
     this.fieldErrors = fieldErrors;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -158,8 +166,15 @@ class ApiClient {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
+      const retryAfterHeader = response.headers.get('Retry-After');
+      const retryAfterSeconds =
+        typeof data.error?.retryAfterSeconds === 'number'
+          ? data.error.retryAfterSeconds
+          : retryAfterHeader && /^\d+$/.test(retryAfterHeader)
+          ? Number(retryAfterHeader)
+          : undefined;
       const errorMsg = data.error?.message || data.error?.code || `Request failed with status ${response.status}`;
-      throw new ApiError(errorMsg, data.error?.code, data.error?.details, data.error?.fieldErrors);
+      throw new ApiError(errorMsg, data.error?.code, data.error?.details, data.error?.fieldErrors, retryAfterSeconds);
     }
 
     return data;

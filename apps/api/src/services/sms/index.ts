@@ -1,7 +1,7 @@
 import { ISmsProvider, SendSmsResult } from './smsProvider.interface';
 import { DevOtpProvider, devOtpProvider } from './devOtpProvider';
 import { Msg91SmsProvider } from './msg91SmsProvider';
-import { CustomGatewaySmsProvider } from './customGatewaySmsProvider';
+import { CustomGatewaySmsProvider, validateHttpsGatewayUrl } from './customGatewaySmsProvider';
 import { MockSmsProvider, mockSmsProvider } from './mockSmsProvider';
 import { StagingManualOtpProvider } from './stagingManualOtpProvider';
 import { TerminalOtpProvider } from './terminalOtpProvider';
@@ -21,7 +21,7 @@ class FailClosedSmsProvider implements ISmsProvider {
   public async sendOtp(mobile: string, _otp: string, purpose: string): Promise<SendSmsResult> {
     logger.error(
       { provider: this.name, mobile: `${mobile.slice(0, 4)}••••${mobile.slice(-2)}`, purpose },
-      'SMS delivery blocked: No production SMS gateway configured. Set SMS_PROVIDER=msg91 with authorized credentials.'
+      'SMS delivery blocked: Valid SMS gateway is not configured or failed HTTPS validation.'
     );
     return {
       success: false,
@@ -166,4 +166,50 @@ export function getSmsProvider(): ISmsProvider {
  */
 export function setSmsProviderForTesting(provider: ISmsProvider | null): void {
   testProviderOverride = provider;
+  if (!provider) {
+    customGatewayInstance = null;
+  }
+}
+
+/**
+ * Returns sanitized SMS provider readiness diagnostics for startup logging.
+ * Never exposes API keys, credentials, or query strings.
+ */
+export function getSmsProviderDiagnostics() {
+  const hasAllCustomFields = Boolean(
+    env.CUSTOM_SMS_BASE_URL &&
+      env.CUSTOM_SMS_USERNAME &&
+      env.CUSTOM_SMS_API_KEY &&
+      env.CUSTOM_SMS_PE_ID &&
+      env.CUSTOM_SMS_TEMPLATE_ID
+  );
+
+  let httpsValid = false;
+  let gatewayHost: string | null = null;
+  if (env.CUSTOM_SMS_BASE_URL) {
+    try {
+      const parsed = validateHttpsGatewayUrl(env.CUSTOM_SMS_BASE_URL, env.CUSTOM_SMS_ENDPOINT_PATH);
+      httpsValid = true;
+      gatewayHost = parsed.host;
+    } catch {
+      httpsValid = false;
+    }
+  }
+
+  const active = getSmsProvider();
+  return {
+    smsProviderEnv: env.SMS_PROVIDER,
+    appEnv: env.APP_ENV,
+    selectedProvider: active.name,
+    customGatewayConfigured: hasAllCustomFields,
+    customGatewayHttpsValid: httpsValid,
+    gatewayHost,
+    endpointPath: env.CUSTOM_SMS_ENDPOINT_PATH,
+    numberFormat: env.CUSTOM_SMS_NUMBER_FORMAT,
+    timeoutMs: env.CUSTOM_SMS_TIMEOUT_MS,
+    warning:
+      hasAllCustomFields && env.SMS_PROVIDER !== 'custom_gateway'
+        ? 'CUSTOM_SMS_* variables detected but SMS_PROVIDER is not set to custom_gateway'
+        : undefined,
+  };
 }

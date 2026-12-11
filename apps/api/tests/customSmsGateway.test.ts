@@ -10,7 +10,7 @@ import {
   redactGatewaySecrets,
   validateHttpsGatewayUrl,
 } from '../src/services/sms/customGatewaySmsProvider';
-import { getSmsProvider, setSmsProviderForTesting } from '../src/services/sms';
+import { getSmsProvider, getSmsProviderDiagnostics, setSmsProviderForTesting } from '../src/services/sms';
 import { createAndSendOtp, verifyOtpChallenge } from '../src/services/otpService';
 import { env } from '../src/config/env';
 import { app } from '../src/app';
@@ -169,6 +169,43 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
     assert.equal(redacted.includes('supersecret'), false);
     assert.equal(redacted.includes('849201'), false);
     assert.equal(redacted.includes('sms.example.test'), false);
+  });
+
+  it('8b. Selects CustomGatewaySmsProvider (never ClientStagingOtpProvider) when SMS_PROVIDER=custom_gateway is configured in client_staging', () => {
+    const prevProvider = env.SMS_PROVIDER;
+    const prevAppEnv = env.APP_ENV;
+    const prevBase = env.CUSTOM_SMS_BASE_URL;
+    const prevUser = env.CUSTOM_SMS_USERNAME;
+    const prevKey = env.CUSTOM_SMS_API_KEY;
+    const prevPe = env.CUSTOM_SMS_PE_ID;
+    const prevTpl = env.CUSTOM_SMS_TEMPLATE_ID;
+    try {
+      setSmsProviderForTesting(null);
+      (env as any).APP_ENV = 'client_staging';
+      (env as any).SMS_PROVIDER = 'custom_gateway';
+      (env as any).CUSTOM_SMS_BASE_URL = 'https://sms.example.test';
+      (env as any).CUSTOM_SMS_USERNAME = 'kreditbridge';
+      (env as any).CUSTOM_SMS_API_KEY = 'rotated-secret-key';
+      (env as any).CUSTOM_SMS_PE_ID = '1701175923900521739';
+      (env as any).CUSTOM_SMS_TEMPLATE_ID = '1777179680635277028';
+
+      const selected = getSmsProvider();
+      assert.equal(selected.name, 'CustomGatewaySmsProvider');
+
+      const diag = getSmsProviderDiagnostics();
+      assert.equal(diag.selectedProvider, 'CustomGatewaySmsProvider');
+      assert.equal(diag.customGatewayHttpsValid, true);
+      assert.equal(JSON.stringify(diag).includes('rotated-secret-key'), false);
+    } finally {
+      setSmsProviderForTesting(null);
+      (env as any).SMS_PROVIDER = prevProvider;
+      (env as any).APP_ENV = prevAppEnv;
+      (env as any).CUSTOM_SMS_BASE_URL = prevBase;
+      (env as any).CUSTOM_SMS_USERNAME = prevUser;
+      (env as any).CUSTOM_SMS_API_KEY = prevKey;
+      (env as any).CUSTOM_SMS_PE_ID = prevPe;
+      (env as any).CUSTOM_SMS_TEMPLATE_ID = prevTpl;
+    }
   });
 });
 

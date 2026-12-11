@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Shield, Lock, Phone, KeyRound, ArrowRight, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -18,7 +18,16 @@ export const AdminLogin: React.FC = () => {
   const [stagingTestOtp, setStagingTestOtp] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cooldownSeconds, setCooldownSeconds] = useState<number>(0);
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const t = setInterval(() => {
+      setCooldownSeconds((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [cooldownSeconds]);
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,6 +65,9 @@ export const AdminLogin: React.FC = () => {
         setError('Unexpected authentication response. Please verify credentials and try again.');
       }
     } catch (err: any) {
+      if (typeof err?.retryAfterSeconds === 'number' && err.retryAfterSeconds > 0) {
+        setCooldownSeconds(err.retryAfterSeconds);
+      }
       setError(err.message || 'Failed to authenticate administrator credentials. Please try again.');
     } finally {
       setIsLoading(false);
@@ -180,7 +192,7 @@ export const AdminLogin: React.FC = () => {
 
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || cooldownSeconds > 0}
               className="w-full mt-2 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-950/60 hover:from-emerald-500 hover:to-teal-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 transition"
             >
               {isLoading ? (
@@ -188,6 +200,8 @@ export const AdminLogin: React.FC = () => {
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Verifying Credentials...</span>
                 </>
+              ) : cooldownSeconds > 0 ? (
+                <span>Wait {cooldownSeconds}s before retrying</span>
               ) : (
                 <>
                   <span>Proceed to 2FA</span>

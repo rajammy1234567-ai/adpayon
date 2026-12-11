@@ -232,10 +232,27 @@ export async function loginAdmin(req: Request, res: Response): Promise<void> {
   // 6. Dispatch 2FA OTP to registered admin mobile using isolated ADMIN_MFA purpose
   const otpResult = await createAndSendOtp(user.mobile!, 'ADMIN_MFA', req.ip);
   if (!otpResult.success) {
-    logger.error({ mobile: normalizedMobile, err: otpResult.error }, 'Failed to dispatch admin 2FA OTP');
-    res.status(500).json({
+    const isRateLimited =
+      otpResult.errorCode === 'OTP_COOLDOWN_ACTIVE' ||
+      otpResult.errorCode === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
+      otpResult.errorCode === 'OTP_DAILY_LIMIT_EXCEEDED' ||
+      otpResult.errorCode === 'OTP_IN_FLIGHT';
+
+    if (isRateLimited && otpResult.retryAfterSeconds) {
+      res.setHeader('Retry-After', String(otpResult.retryAfterSeconds));
+    }
+
+    logger.warn(
+      { mobileMasked: `${user.mobile!.slice(0, 4)}••••${user.mobile!.slice(-2)}`, code: otpResult.errorCode },
+      'Admin 2FA OTP dispatch blocked or unavailable'
+    );
+    res.status(isRateLimited ? 429 : 503).json({
       success: false,
-      error: { code: 'OTP_DISPATCH_FAILED', message: otpResult.error || 'Failed to dispatch verification code' },
+      error: {
+        code: otpResult.errorCode || 'SMS_PROVIDER_UNAVAILABLE',
+        message: otpResult.error || 'Failed to dispatch verification code',
+        ...(otpResult.retryAfterSeconds ? { retryAfterSeconds: otpResult.retryAfterSeconds } : {}),
+      },
     });
     return;
   }

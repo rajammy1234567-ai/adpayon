@@ -8,6 +8,7 @@ import { logger } from './config/logger';
 import { connectMongo, disconnectMongo } from './db/mongoose';
 import { startNewsFeedScheduler, stopNewsFeedScheduler } from './services/newsFeedSync.service';
 import { ensureStagingClientDemoAdmin, ensureOwnerAdminFromEnv } from './services/stagingDemoAdmin';
+import { getSmsProviderDiagnostics } from './services/sms';
 
 let server: Server | null = null;
 
@@ -67,6 +68,7 @@ async function startServer(): Promise<void> {
       await ensureOwnerAdminFromEnv();
       await ensureStagingClientDemoAdmin();
       startNewsFeedScheduler();
+      logger.info(getSmsProviderDiagnostics(), 'SMS provider diagnostics on startup');
     } catch (err) {
       logger.fatal({ err }, 'Fatal: MongoDB connection or identity verification failed. Halting server startup.');
       process.exit(1);
