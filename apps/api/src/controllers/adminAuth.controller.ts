@@ -540,3 +540,106 @@ export async function provisionStagingDemoAdmin(req: AuthenticatedRequest, res: 
     },
   });
 }
+
+const authorizeClientAdminSchema = z.object({
+  mobile: z.string().trim(),
+  password: z.string().min(12, 'Administrator password must be at least 12 characters'),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().email().optional(),
+});
+
+/**
+ * POST /api/admin/auth/client-admins
+ * Authenticated Owner/Full Admin endpoint to authorize or update a Client Admin account.
+ * Client Admin accounts created here ALWAYS require real SMS ADMIN_MFA on login (never password-only).
+ */
+export async function authorizeClientAdmin(req: AuthenticatedRequest, res: Response): Promise<void> {
+  const parsed = authorizeClientAdminSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', details: parsed.error.format() },
+    });
+    return;
+  }
+
+  let normalizedMobile: string;
+  try {
+    normalizedMobile = normalizeIndianMobile(parsed.data.mobile);
+  } catch (err: any) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_MOBILE', message: err.message },
+    });
+    return;
+  }
+
+  if (normalizedMobile === CLIENT_DEMO_ADMIN_MOBILE) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'RESERVED_DEMO_MOBILE',
+        message: 'This mobile number is reserved for the staging preview demo account.',
+      },
+    });
+    return;
+  }
+
+  const passwordHash = await hashPassword(parsed.data.password);
+  let adminUser = await User.findOne({ mobile: normalizedMobile });
+
+  if (!adminUser) {
+    const referralCode = `ADM${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    adminUser = await User.create({
+      mobile: normalizedMobile,
+      ...(parsed.data.email ? { email: parsed.data.email.toLowerCase() } : {}),
+      name: parsed.data.name,
+      passwordHash,
+      role: 'ADMIN',
+      status: 'ACTIVE',
+      mobileVerified: true,
+      mobileVerifiedAt: new Date(),
+      referralCode,
+      metadata: {
+        language: 'en',
+        kycStatus: 'VERIFIED',
+        accountType: 'CLIENT_ADMIN',
+        isDemoAdmin: false,
+        demoPasswordOnly: false,
+      },
+    });
+  } else {
+    adminUser.name = parsed.data.name;
+    if (parsed.data.email) adminUser.email = parsed.data.email.toLowerCase();
+    adminUser.passwordHash = passwordHash;
+    adminUser.role = 'ADMIN';
+    adminUser.status = 'ACTIVE';
+    adminUser.mobileVerified = true;
+    if (!adminUser.mobileVerifiedAt) adminUser.mobileVerifiedAt = new Date();
+    adminUser.metadata = {
+      ...(adminUser.metadata || {}),
+      accountType: 'CLIENT_ADMIN',
+      isDemoAdmin: false,
+      demoPasswordOnly: false,
+    };
+    await adminUser.save();
+  }
+
+  await AdminAuditLog.create({
+    adminId: req.user!._id,
+    action: 'AUTHORIZE_CLIENT_ADMIN',
+    targetEntity: 'User',
+    targetId: adminUser._id.toString(),
+    details: {
+      mobileMasked: `${normalizedMobile.slice(0, 4)}••••${normalizedMobile.slice(-2)}`,
+      mfaEnforced: true,
+    },
+    ipAddress: req.ip || '127.0.0.1',
+  });
+
+  res.status(200).json({
+    success: true,
+    message: 'Client administrator authorized with mandatory SMS MFA.',
+    data: { admin: sanitizeAdminProfile(adminUser) },
+  });
+}

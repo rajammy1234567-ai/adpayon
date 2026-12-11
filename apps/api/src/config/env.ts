@@ -98,6 +98,10 @@ const envSchema = z
     STAGING_TEST_USER_MOBILES: z.string().optional(),
     STAGING_ADMIN_MOBILES: z.string().optional(),
     STAGING_OPERATOR_SECRET: z.string().optional(),
+    OWNER_ADMIN_MOBILE: z.string().optional(),
+    OWNER_ADMIN_PASSWORD: z.string().optional(),
+    OWNER_ADMIN_NAME: z.string().optional(),
+    OWNER_ADMIN_RECOVERY_MODE: z.enum(['create_only', 'reset_password']).default('create_only'),
     TERMINAL_OTP_ENABLED: z
       .string()
       .default('false')

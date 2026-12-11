@@ -59,6 +59,14 @@ services:
         value: "10_digit"
       - key: CUSTOM_SMS_TIMEOUT_MS
         value: "8000"
+      - key: OWNER_ADMIN_MOBILE
+        sync: false
+      - key: OWNER_ADMIN_PASSWORD
+        sync: false
+      - key: OWNER_ADMIN_NAME
+        value: "ADPAYON Super Admin"
+      - key: OWNER_ADMIN_RECOVERY_MODE
+        value: "create_only"
 
   - type: web
     name: adpayon-client-admin

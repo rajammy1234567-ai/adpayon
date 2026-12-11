@@ -1,8 +1,9 @@
 import mongoose from 'mongoose';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
-import { IUser, User } from '../models';
+import { IUser, User, AdminAuditLog } from '../models';
 import { hashPassword } from './passwordService';
+import { normalizeIndianMobile, generateReferralCode } from '../controllers/auth.controller';
 
 export const CLIENT_DEMO_ADMIN_MOBILE = '+919876500001';
 export const CLIENT_DEMO_ADMIN_EMAIL = 'client.demo.admin@adpayon.test';
@@ -201,4 +202,112 @@ export async function ensureStagingClientDemoAdmin(): Promise<void> {
     },
   });
   logger.info({ mobile: CLIENT_DEMO_ADMIN_MOBILE }, 'Provisioned staging-only Client Demo Admin account from independent secret.');
+}
+
+/**
+ * Protected, idempotent Owner Super-Admin setup / one-time password recovery
+ * controlled strictly via server-side environment variables (OWNER_ADMIN_MOBILE, OWNER_ADMIN_PASSWORD).
+ * - Never deletes customer accounts, wallets, referrals, or content.
+ * - Never overwrites an existing admin password unless OWNER_ADMIN_RECOVERY_MODE=reset_password.
+ * - Never prints passwords or OTPs in logs.
+ */
+export async function ensureOwnerAdminFromEnv(): Promise<void> {
+  const rawMobile = env.OWNER_ADMIN_MOBILE?.trim();
+  const rawPassword = env.OWNER_ADMIN_PASSWORD;
+  if (!rawMobile || !rawPassword) {
+    return;
+  }
+  if (rawPassword.length < 12) {
+    logger.warn('Skipping OWNER_ADMIN setup: OWNER_ADMIN_PASSWORD must be at least 12 characters.');
+    return;
+  }
+
+  let normalizedMobile: string;
+  try {
+    normalizedMobile = normalizeIndianMobile(rawMobile);
+  } catch {
+    logger.warn('Skipping OWNER_ADMIN setup: OWNER_ADMIN_MOBILE is not a valid Indian mobile number.');
+    return;
+  }
+
+  const displayName = env.OWNER_ADMIN_NAME?.trim() || 'ADPAYON Super Admin';
+  const existing = await User.findOne({ mobile: normalizedMobile });
+
+  if (!existing) {
+    const passwordHash = await hashPassword(rawPassword);
+    let referralCode = generateReferralCode();
+    while (await User.findOne({ referralCode })) {
+      referralCode = generateReferralCode();
+    }
+
+    const created = await User.create({
+      mobile: normalizedMobile,
+      name: displayName,
+      passwordHash,
+      role: 'ADMIN',
+      status: 'ACTIVE',
+      mobileVerified: true,
+      mobileVerifiedAt: new Date(),
+      referralCode,
+      sponsorId: null,
+      ancestors: [],
+      directReferralsCount: 0,
+      metadata: {
+        language: 'en',
+        kycStatus: 'VERIFIED',
+        accountType: 'OWNER_ADMIN',
+        isDemoAdmin: false,
+        demoPasswordOnly: false,
+      },
+    });
+
+    await AdminAuditLog.create({
+      adminId: created._id,
+      action: 'OWNER_ADMIN_BOOTSTRAPPED',
+      targetEntity: 'User',
+      targetId: created._id.toString(),
+      details: { mobileMasked: `${normalizedMobile.slice(0, 4)}••••${normalizedMobile.slice(-2)}` },
+      ipAddress: '127.0.0.1',
+    });
+
+    logger.info(
+      { mobileMasked: `${normalizedMobile.slice(0, 4)}••••${normalizedMobile.slice(-2)}` },
+      'Bootstrapped Owner Super-Admin account from server environment.'
+    );
+    return;
+  }
+
+  if (env.OWNER_ADMIN_RECOVERY_MODE === 'reset_password') {
+    existing.passwordHash = await hashPassword(rawPassword);
+    existing.role = 'ADMIN';
+    existing.status = 'ACTIVE';
+    existing.mobileVerified = true;
+    if (!existing.mobileVerifiedAt) {
+      existing.mobileVerifiedAt = new Date();
+    }
+    if (displayName) {
+      existing.name = displayName;
+    }
+    existing.metadata = {
+      ...(existing.metadata || {}),
+      accountType: 'OWNER_ADMIN',
+      isDemoAdmin: false,
+      demoPasswordOnly: false,
+    };
+    await existing.save();
+
+    await AdminAuditLog.create({
+      adminId: existing._id,
+      action: 'OWNER_ADMIN_PASSWORD_RECOVERED',
+      targetEntity: 'User',
+      targetId: existing._id.toString(),
+      details: { mobileMasked: `${normalizedMobile.slice(0, 4)}••••${normalizedMobile.slice(-2)}` },
+      ipAddress: '127.0.0.1',
+    });
+
+    logger.info(
+      { mobileMasked: `${normalizedMobile.slice(0, 4)}••••${normalizedMobile.slice(-2)}` },
+      'Recovered Owner Super-Admin credentials via OWNER_ADMIN_RECOVERY_MODE=reset_password.'
+    );
+  }
 }
