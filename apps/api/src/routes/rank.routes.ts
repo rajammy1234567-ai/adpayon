@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../middleware/auth.middleware';
+import { requireAuth } from '../middleware/auth.middleware';
+import { requireAdmin } from '../middleware/adminAuth';
 import {
   getRankCatalogue,
   getMyRankProgress,
@@ -11,5 +12,5 @@ export const rankRouter = Router();
 
 rankRouter.get('/ranks/catalogue', getRankCatalogue);
 rankRouter.get('/ranks/my-progress', requireAuth, getMyRankProgress);
-rankRouter.get('/admin/ranks/policy', requireAuth, requireRole('ADMIN'), getAdminRankPolicy);
-rankRouter.put('/admin/ranks/policy', requireAuth, requireRole('ADMIN'), updateAdminRankPolicy);
+rankRouter.get('/admin/ranks/policy', requireAdmin, getAdminRankPolicy);
+rankRouter.put('/admin/ranks/policy', requireAdmin, updateAdminRankPolicy);

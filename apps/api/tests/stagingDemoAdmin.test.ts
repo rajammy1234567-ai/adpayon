@@ -66,6 +66,7 @@ test('stagingDemoAdmin: RBAC allowlist permits staging content CRUD and blocks p
   assert.equal(isDemoAdminRouteAllowed('GET', '/api/admin/referrals/overview').allowed, true);
   assert.equal(isDemoAdminRouteAllowed('GET', '/api/admin/referrals/users').allowed, true);
   assert.equal(isDemoAdminRouteAllowed('GET', '/api/admin/referrals/ledger').allowed, true);
+  assert.equal(isDemoAdminRouteAllowed('GET', '/api/admin/ranks/policy').allowed, true);
   assert.equal(isDemoAdminRouteAllowed('GET', '/api/admin/ads/config').allowed, true);
 
   // Allowed staging content management & upload mutations
@@ -110,6 +111,7 @@ test('stagingDemoAdmin: RBAC allowlist permits staging content CRUD and blocks p
   assert.equal(isDemoAdminRouteAllowed('POST', '/api/admin/referrals/ledger/123/reverse').allowed, false);
   assert.equal(isDemoAdminRouteAllowed('PUT', '/api/admin/redemption-policy').allowed, false);
   assert.equal(isDemoAdminRouteAllowed('PUT', '/api/admin/referrals/policy').allowed, false);
+  assert.equal(isDemoAdminRouteAllowed('PUT', '/api/admin/ranks/policy').allowed, false);
   assert.equal(isDemoAdminRouteAllowed('PUT', '/api/admin/config').allowed, false);
   assert.equal(isDemoAdminRouteAllowed('POST', '/api/admin/campaigns/123/reveal-secret').allowed, false);
   assert.equal(isDemoAdminRouteAllowed('GET', '/api/admin/audit-logs').allowed, false);

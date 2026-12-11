@@ -74,6 +74,7 @@ const DEMO_ADMIN_ALLOWED_GET_PATTERNS: RegExp[] = [
   /^\/admin\/attendance\/records$/,
   /^\/admin\/referrals\/(overview|users|ledger|policy)$/,
   /^\/admin\/referrals\/users\/[a-zA-Z0-9_-]+\/network$/,
+  /^\/admin\/ranks\/policy$/,
   /^\/admin\/withdrawals$/,
   /^\/admin\/redemption-policy$/,
   /^\/admin\/ads\/config$/,
