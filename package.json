@@ -31,5 +31,10 @@
   },
   "dependencies": {
     "typescript": "~6.0.3"
+  },
+  "overrides": {
+    "@expo/ws-tunnel": {
+      "ws": "^8.18.0"
+    }
   }
 }

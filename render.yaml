@@ -39,6 +39,26 @@ services:
         value: "hi,en"
       - key: NEWSDATA_COUNTRY
         value: "in"
+      - key: CUSTOM_SMS_BASE_URL
+        sync: false
+      - key: CUSTOM_SMS_ENDPOINT_PATH
+        value: "/v2/sendSMS"
+      - key: CUSTOM_SMS_USERNAME
+        value: "kreditbridge"
+      - key: CUSTOM_SMS_API_KEY
+        sync: false
+      - key: CUSTOM_SMS_SENDER_ID
+        value: "ADPYON"
+      - key: CUSTOM_SMS_TYPE
+        value: "TRANS"
+      - key: CUSTOM_SMS_PE_ID
+        value: "1701175923900521739"
+      - key: CUSTOM_SMS_TEMPLATE_ID
+        value: "1777179680635277028"
+      - key: CUSTOM_SMS_NUMBER_FORMAT
+        value: "10_digit"
+      - key: CUSTOM_SMS_TIMEOUT_MS
+        value: "8000"
 
   - type: web
     name: adpayon-client-admin
