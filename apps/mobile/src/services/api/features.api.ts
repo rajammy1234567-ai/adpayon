@@ -65,9 +65,11 @@ export async function getSponsoredBannersApi(placement?: string): Promise<Sponso
 export async function getBannerDetailApi(id: string): Promise<SponsoredBannerItem> {
   const res = await apiClient<{ success: boolean; data: SponsoredBannerItem }>(`/banners/${id}`);
   const b = res.data;
+  const resolvedMedia = resolveBannerMediaUrl(b.mediaUrl || b.imageUrl);
   return {
     ...b,
-    imageUrl: resolveBannerMediaUrl(b.imageUrl),
+    imageUrl: resolvedMedia,
+    mediaUrl: resolvedMedia,
     logoUrl: resolveBannerMediaUrl(b.logoUrl),
     detailPhotoUrl: resolveBannerMediaUrl(b.detailPhotoUrl),
   };

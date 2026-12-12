@@ -322,12 +322,15 @@ describe('CustomGatewaySmsProvider Unit Tests (Offline / Mocked)', () => {
       (env as any).NODE_ENV = 'production';
       assert.equal(getSmsProvider().name, 'FailClosedSmsProvider');
 
-      // client_staging without allowlist must fail closed
+      // client_staging with empty allowlist enables unrestricted valid Indian mobile numbers over HTTP with warning
       setSmsProviderForTesting(null);
       (env as any).APP_ENV = 'client_staging';
       (env as any).NODE_ENV = 'production';
       (env as any).CUSTOM_SMS_STAGING_HTTP_ALLOWLIST = '';
-      assert.equal(getSmsProvider().name, 'FailClosedSmsProvider');
+      assert.equal(getSmsProvider().name, 'CustomGatewaySmsProvider');
+      const unrestrictedDiag = getSmsProviderDiagnostics();
+      assert.equal(unrestrictedDiag.stagingHttpAllowlistCount, 0);
+      assert.match(unrestrictedDiag.warning || '', /unrestricted valid Indian mobile/i);
 
       // client_staging WITH allowlist enables CustomGatewaySmsProvider strictly for allowlisted numbers
       setSmsProviderForTesting(null);

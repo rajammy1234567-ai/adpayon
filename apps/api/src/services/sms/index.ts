@@ -70,13 +70,7 @@ function getStagingHttpAllowlist(): string[] {
 }
 
 function isInsecureHttpAllowedForCustomGateway(): boolean {
-  if (env.CUSTOM_SMS_ALLOW_INSECURE_HTTP !== true || isProductionRuntime()) {
-    return false;
-  }
-  if (env.APP_ENV === 'client_staging' || env.APP_ENV === 'staging') {
-    return getStagingHttpAllowlist().length > 0;
-  }
-  return true;
+  return env.CUSTOM_SMS_ALLOW_INSECURE_HTTP === true && !isProductionRuntime();
 }
 
 const failClosedProvider = new FailClosedSmsProvider();
@@ -149,20 +143,16 @@ export function getSmsProvider(): ISmsProvider {
           );
           return failClosedProvider;
         }
-        if (
-          env.CUSTOM_SMS_ALLOW_INSECURE_HTTP &&
-          (env.APP_ENV === 'client_staging' || env.APP_ENV === 'staging') &&
-          getStagingHttpAllowlist().length === 0
-        ) {
-          logger.error(
-            'CUSTOM_SMS_ALLOW_INSECURE_HTTP=true in staging requires non-empty CUSTOM_SMS_STAGING_HTTP_ALLOWLIST. Failing closed.'
-          );
-          return failClosedProvider;
-        }
+        const stagingAllowlist = getStagingHttpAllowlist();
         const allowedHttpRecipients =
-          env.APP_ENV === 'client_staging' || env.APP_ENV === 'staging'
-            ? getStagingHttpAllowlist()
+          (env.APP_ENV === 'client_staging' || env.APP_ENV === 'staging') && stagingAllowlist.length > 0
+            ? stagingAllowlist
             : undefined;
+        if (allowInsecureHttp && !allowedHttpRecipients) {
+          logger.warn(
+            'Plaintext HTTP SMS gateway compatibility is active in client_staging for unrestricted valid Indian mobile numbers. Rotate API key and switch to HTTPS before production.'
+          );
+        }
         customGatewayInstance = new CustomGatewaySmsProvider({
           baseUrl: env.CUSTOM_SMS_BASE_URL,
           endpointPath: env.CUSTOM_SMS_ENDPOINT_PATH,
@@ -287,7 +277,9 @@ export function getSmsProviderDiagnostics() {
       hasAllCustomFields && env.SMS_PROVIDER !== 'custom_gateway'
         ? 'CUSTOM_SMS_* variables detected but SMS_PROVIDER is not set to custom_gateway'
         : httpAllowedAndValid
-          ? 'Insecure HTTP SMS gateway compatibility is active for isolated staging only; switch to HTTPS before production.'
+          ? getStagingHttpAllowlist().length > 0
+            ? 'Insecure HTTP SMS gateway compatibility is active for allowlisted staging numbers only; rotate API key and switch to HTTPS before production.'
+            : 'Insecure HTTP SMS gateway compatibility is active in client_staging for unrestricted valid Indian mobile numbers; rotate API key and switch to HTTPS before production.'
           : undefined,
   };
 }

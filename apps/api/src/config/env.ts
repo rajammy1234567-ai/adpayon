@@ -139,16 +139,6 @@ const envSchema = z
           path: ['CUSTOM_SMS_ALLOW_INSECURE_HTTP'],
           message: 'CUSTOM_SMS_ALLOW_INSECURE_HTTP is strictly prohibited in production',
         });
-      } else if (
-        (data.APP_ENV === 'client_staging' || data.APP_ENV === 'staging') &&
-        (!data.CUSTOM_SMS_STAGING_HTTP_ALLOWLIST || data.CUSTOM_SMS_STAGING_HTTP_ALLOWLIST.trim() === '')
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['CUSTOM_SMS_STAGING_HTTP_ALLOWLIST'],
-          message:
-            'CUSTOM_SMS_STAGING_HTTP_ALLOWLIST is required when CUSTOM_SMS_ALLOW_INSECURE_HTTP=true in staging',
-        });
       }
     }
 

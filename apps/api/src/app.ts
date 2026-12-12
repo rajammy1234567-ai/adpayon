@@ -41,6 +41,7 @@ export function createApp(): Application {
     helmet({
       contentSecurityPolicy: env.NODE_ENV === 'production',
       crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
   );
 

@@ -60,6 +60,7 @@ export const BannersManagement: React.FC = () => {
   const [mediaUrl, setMediaUrl] = useState('');
   const [mediaType, setMediaType] = useState<MediaType>('IMAGE');
   const [uploading, setUploading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const [clickMode, setClickMode] = useState<ClickMode>('NONE');
   const [targetScreen, setTargetScreen] = useState('DailyQuiz');
@@ -150,6 +151,7 @@ export const BannersManagement: React.FC = () => {
       if (uploaded?.url) {
         setMediaUrl(uploaded.url);
         setMediaType(uploaded.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE');
+        setPreviewError(null);
       }
     } catch (err: any) {
       setError(err?.message || 'Media upload failed');
@@ -430,17 +432,27 @@ export const BannersManagement: React.FC = () => {
 
                 {mediaUrl ? (
                   <div className="relative rounded-xl overflow-hidden border border-slate-700 bg-slate-950 aspect-[2/1] mb-2">
-                    {mediaType === 'VIDEO' ? (
+                    {previewError ? (
+                      <div className="w-full h-full flex items-center justify-center p-4 text-center text-xs text-rose-300 bg-rose-500/10">
+                        {previewError}
+                      </div>
+                    ) : mediaType === 'VIDEO' ? (
                       <video
                         src={resolveMediaUrl(mediaUrl)}
                         muted
                         loop
                         controls
                         playsInline
+                        onError={() => setPreviewError('Video preview failed to load from the API server.')}
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <img src={resolveMediaUrl(mediaUrl)} alt="Preview" className="w-full h-full object-cover" />
+                      <img
+                        src={resolveMediaUrl(mediaUrl)}
+                        alt="Preview"
+                        onError={() => setPreviewError('Image preview failed to load from the API server.')}
+                        className="w-full h-full object-cover"
+                      />
                     )}
                   </div>
                 ) : null}

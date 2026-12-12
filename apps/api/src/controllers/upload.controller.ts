@@ -127,6 +127,7 @@ export async function getProof(req: AuthenticatedRequest, res: Response): Promis
 
     res.setHeader('Content-Type', proof.metadata.mimeType || 'image/png');
     res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
 
     proof.stream.pipe(res);
@@ -218,6 +219,7 @@ export async function getPublicMedia(req: AuthenticatedRequest, res: Response): 
       res.setHeader('Content-Length', String(end - start + 1));
       res.setHeader('Content-Type', chunk.metadata?.mimeType || 'application/octet-stream');
       res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       chunk.stream.pipe(res);
       return;
@@ -232,6 +234,7 @@ export async function getPublicMedia(req: AuthenticatedRequest, res: Response): 
     res.setHeader('Content-Length', String(media.length));
     res.setHeader('Content-Type', media.metadata?.mimeType || 'image/png');
     res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     media.stream.pipe(res);
   } catch (err: any) {
