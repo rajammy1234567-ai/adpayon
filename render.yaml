@@ -67,6 +67,12 @@ services:
         value: "ADPAYON Super Admin"
       - key: OWNER_ADMIN_RECOVERY_MODE
         value: "create_only"
+      - key: STAGING_DEMO_ADMIN_PASSWORD
+        sync: false
+      - key: RECHARGE_PROVIDER
+        value: "disabled"
+      - key: RECHARGE_ENABLED
+        value: "false"
 
   - type: web
     name: adpayon-client-admin

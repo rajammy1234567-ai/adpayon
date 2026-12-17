@@ -61,7 +61,7 @@ export async function getRechargeConfig(req: AuthenticatedRequest, res: Response
       provider: getRechargeProviderDiagnostics(),
       policy,
       availablePoints,
-      operators: provider.isEnabled ? await provider.getOperators() : [],
+      operators: await provider.getOperators(),
     },
   });
 }
@@ -73,7 +73,7 @@ export async function getRechargeOperators(_req: AuthenticatedRequest, res: Resp
     data: {
       isEnabled: provider.isEnabled,
       isSynthetic: provider.isSynthetic,
-      items: provider.isEnabled ? await provider.getOperators() : [],
+      items: await provider.getOperators(),
     },
   });
 }
@@ -86,7 +86,7 @@ export async function getRechargePlans(req: AuthenticatedRequest, res: Response)
   }
   const provider = getRechargeProvider();
   const policy = await getActiveRechargeConversionPolicy();
-  const plans = provider.isEnabled ? await provider.getPlans(operatorCode) : [];
+  const plans = await provider.getPlans(operatorCode);
 
   res.status(200).json({
     success: true,

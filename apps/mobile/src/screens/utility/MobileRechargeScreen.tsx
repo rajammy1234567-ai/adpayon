@@ -67,14 +67,14 @@ export const MobileRechargeScreen: React.FC = () => {
   }, [loadConfig]);
 
   useEffect(() => {
-    if (!selectedOperator || !isEnabled) return;
+    if (!selectedOperator) return;
     fetchRechargePlansApi(selectedOperator)
       .then((res) => {
         setPlans(res.items);
         setSelectedPlan(res.items[0] || null);
       })
       .catch(() => setPlans([]));
-  }, [selectedOperator, isEnabled]);
+  }, [selectedOperator]);
 
   const handleRecharge = async () => {
     if (!isEnabled) {
@@ -126,6 +126,12 @@ export const MobileRechargeScreen: React.FC = () => {
           <View style={styles.sandboxBanner}>
             <Text style={styles.sandboxText}>SANDBOX MOCK MODE — No real recharge will be performed.</Text>
           </View>
+        ) : !loading && !isEnabled ? (
+          <View style={styles.sandboxBanner}>
+            <Text style={styles.sandboxText}>
+              PREVIEW MODE — Live recharge provider pending configuration. Submissions are disabled.
+            </Text>
+          </View>
         ) : null}
 
         {loading ? (
@@ -136,13 +142,6 @@ export const MobileRechargeScreen: React.FC = () => {
           <Card style={styles.card}>
             <Text style={styles.errorText}>{error}</Text>
             <Button title="Retry" onPress={loadConfig} />
-          </Card>
-        ) : !isEnabled ? (
-          <Card style={styles.card}>
-            <Text style={styles.sectionTitle}>Recharge Coming Soon</Text>
-            <Text style={styles.mutedText}>
-              Live mobile recharge is currently disabled pending commercial provider activation.
-            </Text>
           </Card>
         ) : (
           <>
@@ -206,9 +205,15 @@ export const MobileRechargeScreen: React.FC = () => {
               ))}
 
               <Button
-                title={isProcessing ? 'Processing…' : 'Confirm Recharge'}
+                title={
+                  !isEnabled
+                    ? 'Recharge Disabled (Provider Pending)'
+                    : isProcessing
+                    ? 'Processing…'
+                    : 'Confirm Recharge'
+                }
                 isLoading={isProcessing}
-                disabled={isProcessing || !selectedPlan}
+                disabled={!isEnabled || isProcessing || !selectedPlan}
                 onPress={handleRecharge}
                 style={{ marginTop: 12 }}
               />

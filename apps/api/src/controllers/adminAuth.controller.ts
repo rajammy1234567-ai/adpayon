@@ -198,17 +198,35 @@ export async function loginAdmin(req: Request, res: Response): Promise<void> {
     env.APP_ENV !== 'staging' &&
     activeDbName === 'adpayon_sandbox';
 
-  if (isLocalSandbox || isClientDemoPasswordOnlyAllowed(user)) {
+  let isStagingOwnerDirectLogin = false;
+
+  if (
+    process.env.STAGING_OWNER_PASSWORD_ONLY === 'true' &&
+    env.APP_ENV === 'client_staging' &&
+    activeDbName === 'adpayon_client_staging' &&
+    user.metadata?.accountType === 'OWNER_ADMIN' &&
+    user.metadata?.isDemoAdmin !== true &&
+    env.OWNER_ADMIN_MOBILE
+  ) {
+    try {
+      isStagingOwnerDirectLogin =
+        normalizedMobile === normalizeIndianMobile(env.OWNER_ADMIN_MOBILE);
+    } catch {
+      isStagingOwnerDirectLogin = false;
+    }
+  }
+
+  if (isLocalSandbox || isStagingOwnerDirectLogin || isClientDemoPasswordOnlyAllowed(user)) {
     const ipAddress = req.ip || '127.0.0.1';
     const userAgent = req.headers['user-agent'] || (isLocalSandbox ? 'AdpayonSandboxAdmin' : 'AdpayonClientDemoAdmin');
     const session = await createAuthSession(user._id, user.role, user.mobile!, userAgent, ipAddress);
 
     await AdminAuditLog.create({
       adminId: user._id,
-      action: isLocalSandbox ? 'ADMIN_SANDBOX_DIRECT_LOGIN_SUCCESS' : 'ADMIN_DEMO_LOGIN_SUCCESS',
+      action: isStagingOwnerDirectLogin ? 'ADMIN_OWNER_DIRECT_LOGIN_SUCCESS' : isLocalSandbox ? 'ADMIN_SANDBOX_DIRECT_LOGIN_SUCCESS' : 'ADMIN_DEMO_LOGIN_SUCCESS',
       targetEntity: 'AdminSession',
       targetId: user._id.toString(),
-      details: { ip: ipAddress, userAgent, sandboxDirectLogin: isLocalSandbox, demoPasswordOnly: !isLocalSandbox },
+      details: { ip: ipAddress, userAgent, sandboxDirectLogin: isLocalSandbox, ownerDirectLogin: isStagingOwnerDirectLogin, demoPasswordOnly: !isLocalSandbox && !isStagingOwnerDirectLogin },
       ipAddress,
     });
 

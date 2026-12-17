@@ -58,7 +58,9 @@ const SANDBOX_PLANS: RechargePlanItem[] = [
 ];
 
 /**
- * Default production fail-closed provider: NEVER fakes recharge plans or success.
+ * Default production/staging fail-closed provider:
+ * Exposes read-only preview operators and sample plans for UI visibility,
+ * while strictly blocking all recharge execution (isEnabled = false).
  */
 export class DisabledRechargeProvider implements IRechargeProvider {
   readonly name = 'disabled' as const;
@@ -66,10 +68,18 @@ export class DisabledRechargeProvider implements IRechargeProvider {
   readonly isSynthetic = false;
 
   async getOperators(): Promise<RechargeOperator[]> {
-    return [];
+    return SANDBOX_OPERATORS.map((op) => ({
+      ...op,
+      name: op.code,
+    }));
   }
-  async getPlans(): Promise<RechargePlanItem[]> {
-    return [];
+  async getPlans(operatorCode: string): Promise<RechargePlanItem[]> {
+    const upper = operatorCode.toUpperCase();
+    return SANDBOX_PLANS.filter((p) => p.operatorCode === upper).map((p) => ({
+      ...p,
+      benefits: p.benefits.replace('(Sandbox)', '(Preview)'),
+      isSynthetic: false,
+    }));
   }
   async submitRecharge(): Promise<RechargeProviderResult> {
     return {
