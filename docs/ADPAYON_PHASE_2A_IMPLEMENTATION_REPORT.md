@@ -1,7 +1,7 @@
-# ADPAYON — Phase 2A Implementation Report
+﻿# ADPAYON â€” Phase 2A Implementation Report
 
-**Workspace:** `C:\dev\adpayon` (`main`, starting commit `d1727d319d946382bb4cfa7c8e1676e44c2ad569`)  
-**Status:** Local implementation complete — no live Atlas modifications, no Render deploy, no GitHub push, no EAS build.
+**Workspace:** `C:\dev\adpayon` (`main`, starting commit `d1727d319d946382bb4cfa7c8e1676e44c2ad569`)
+**Status:** Local implementation complete â€” no live Atlas modifications, no Render deploy, no GitHub push, no EAS build.
 
 ## 1. Implemented Functionality
 - **Permanent Unique Sponsor IDs (`SPN-XXXXXXXXXXXX`):**
@@ -49,8 +49,8 @@
 - Live migration and Render deployment remain pending explicit owner approval.
 
 ## 5. Final Closure Updates (2026-12-14)
-- **Admin Referral Tree Completed:** Upgraded `adminReferral.controller.ts` (`getAdminUserReferralNetwork`) with batched `$addToSet` `totalDownlineCount` and `RankPolicy`/`evaluateAllRanks` (`rank`, `rankLabel`), and upgraded `ReferralManagement.tsx` with expandable Level 1–8 member rows (name, masked mobile, rank label, direct referrals, total team count, status).
-- **Expo Doctor Resolved:** Patched `expo` to `~58.1.3` — `npx expo-doctor@latest` now passes **20/20 checks**.
+- **Admin Referral Tree Completed:** Upgraded `adminReferral.controller.ts` (`getAdminUserReferralNetwork`) with batched `$addToSet` `totalDownlineCount` and `RankPolicy`/`evaluateAllRanks` (`rank`, `rankLabel`), and upgraded `ReferralManagement.tsx` with expandable Level 1â€“8 member rows (name, masked mobile, rank label, direct referrals, total team count, status).
+- **Expo Doctor Resolved:** Patched `expo` to `~58.1.3` â€” `npx expo-doctor@latest` now passes **20/20 checks**.
 - **Final Verification Totals:**
   - `build:shared`, `typecheck:api`, `build:api`, `@adpayon/admin` build, mobile `tsc --noEmit`, `git diff --check`: **ALL EXIT 0**.
   - `node --test` (9 suites): **52 total | 41 passed | 0 failed | 11 skipped** (DB-backed integration tests skipped because Docker Desktop daemon is not running and no local `mongod` / `adpayon_test` Atlas access is available on this machine).
@@ -73,20 +73,20 @@
 - **Full 9-Suite Regression Totals:** **52 total | 52 passed | 0 failed | 0 skipped** (all 11 previously skipped DB-backed tests executed and passed against `adpayon_test`).
 - **Real-DB Phase 2A Defect Caught & Fixed:** `migratePublicIds.ts` originally called Mongoose `updateOne()`, which silently stripped `immutable: true` fields (`sponsorId`, `sponsorRef`, `taskCode`). Updated to conditional atomic `Campaign.collection.updateOne(...)` and `Task.collection.updateOne(...)` so backfill populates missing IDs while `immutable: true` remains enforced for normal writes.
 - **All 7 Real-DB Phase 2A Checks:** PASS (`uniq_sponsor_public_id` `E11000`, shared `sponsorId` across campaigns, `uniq_task_public_code` `E11000` + immutability, 10 concurrent task IDs unique, migration dry-run 0 writes, apply & ambiguous/invalid guards, second-run idempotency = 0 updates).
-- **Verdict:** **PHASE 2A VERIFIED — READY FOR LOCAL MANUAL UAT**
+- **Verdict:** **PHASE 2A VERIFIED â€” READY FOR LOCAL MANUAL UAT**
 
-## 8. Phase 2A+ — Automatic Referral Attribution & Refer and Earn (2026-12-14)
+## 8. Phase 2A+ â€” Automatic Referral Attribution & Refer and Earn (2026-12-14)
 - **Backend Referral Links & App Links:**
   - `apps/api/src/routes/referralLink.routes.ts` mounted at `/` in `apps/api/src/app.ts`:
-    - `GET /r/:code` — zero-PII landing page (masked inviter name only), `adpayon://r/<code>` deep-link button, copy-code APK sideload fallback, safe install button strictly from `PLAY_STORE_URL` or `APPROVED_APK_DOWNLOAD_URL` (no open redirects).
-    - `GET /.well-known/assetlinks.json` — Android App Links descriptor for `ANDROID_PACKAGE_NAME` (`com.adpayon.app`), returns `[]` until `ANDROID_ASSETLINKS_SHA256` fingerprints are set.
+    - `GET /r/:code` â€” zero-PII landing page (masked inviter name only), `adpayon://r/<code>` deep-link button, copy-code APK sideload fallback, safe install button strictly from `PLAY_STORE_URL` or `APPROVED_APK_DOWNLOAD_URL` (no open redirects).
+    - `GET /.well-known/assetlinks.json` â€” Android App Links descriptor for `ANDROID_PACKAGE_NAME` (`com.adpayon.app`), returns `[]` until `ANDROID_ASSETLINKS_SHA256` fingerprints are set.
     - `buildPersonalReferralLink()` in `referral.controller.ts` using `PUBLIC_REFERRAL_BASE_URL` (fallback `PUBLIC_OFFER_ORIGIN`).
-  - `apps/api/src/config/env.ts` — added optional `PUBLIC_REFERRAL_BASE_URL`, `ANDROID_PACKAGE_NAME`, `PLAY_STORE_URL`, `APPROVED_APK_DOWNLOAD_URL`, `ANDROID_ASSETLINKS_SHA256`.
+  - `apps/api/src/config/env.ts` â€” added optional `PUBLIC_REFERRAL_BASE_URL`, `ANDROID_PACKAGE_NAME`, `PLAY_STORE_URL`, `APPROVED_APK_DOWNLOAD_URL`, `ANDROID_ASSETLINKS_SHA256`.
 - **Mobile Deep-Link Attribution (Zero New Dependencies):**
-  - `apps/mobile/src/services/referralAttribution.ts` — uses React Native built-in `Linking` + `expo-secure-store` with 30-day TTL and strict **first-touch conflict policy** (never overwrites first valid captured code). Includes mockable `IInstallReferrerProvider` interface with safe Expo Go no-op adapter (`UNAVAILABLE_IN_EXPO_GO`).
-  - `apps/mobile/src/navigation/RootNavigator.tsx` — captures cold-start and warm-launch URLs.
-  - `apps/mobile/src/screens/auth/SignupScreen.tsx` — auto-fills & locks captured referral code (`editable={false}`) with confirmation message; manual entry fallback only when no attribution exists; clears after successful signup.
-  - `apps/mobile/src/screens/team/MyTeamScreen.tsx` — added **Telegram** share button (with native Share sheet fallback) alongside WhatsApp, Copy Code, and Copy Link.
+  - `apps/mobile/src/services/referralAttribution.ts` â€” uses React Native built-in `Linking` + `expo-secure-store` with 30-day TTL and strict **first-touch conflict policy** (never overwrites first valid captured code). Includes mockable `IInstallReferrerProvider` interface with safe Expo Go no-op adapter (`UNAVAILABLE_IN_EXPO_GO`).
+  - `apps/mobile/src/navigation/RootNavigator.tsx` â€” captures cold-start and warm-launch URLs.
+  - `apps/mobile/src/screens/auth/SignupScreen.tsx` â€” auto-fills & locks captured referral code (`editable={false}`) with confirmation message; manual entry fallback only when no attribution exists; clears after successful signup.
+  - `apps/mobile/src/screens/team/MyTeamScreen.tsx` â€” added **Telegram** share button (with native Share sheet fallback) alongside WhatsApp, Copy Code, and Copy Link.
 - **Verification Status:**
   1. Source implementation complete: **YES**
   2. Local backend integration verified: **YES** (`36/36 PASS`, `0` fail, `0` skip across `phase2aPlus`, `phase2a`, `referral`, `referral8Level`, `rankPlan`, `customSmsGateway`; live `/r/UATROOT1` & `/.well-known/assetlinks.json` verified on port `5001`).

@@ -7,7 +7,7 @@ services:
     buildCommand: npm install && npm run build:shared && npm run build:api
     startCommand: node apps/api/dist/src/server.js
     healthCheckPath: /api/health
-    autoDeploy: true
+    autoDeploy: false
     envVars:
       - key: NODE_ENV
         value: production
@@ -73,7 +73,7 @@ services:
     runtime: static
     buildCommand: npm install && npm --workspace=@adpayon/admin run build
     staticPublishPath: apps/admin/dist
-    autoDeploy: true
+    autoDeploy: false
     routes:
       - type: rewrite
         source: /*

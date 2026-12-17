@@ -5,10 +5,20 @@ import { Campaign } from '../models/Campaign';
 import { User } from '../models/User';
 import { TaskAssignment } from '../models/TaskAssignment';
 
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://adpayon_sandbox_app:iVnmAHoCRlvKXHvc@adpayon-dev.3tcl8bz.mongodb.net/adpayon_sandbox?retryWrites=true&w=majority';
+const MONGODB_URI = process.env.MONGODB_URI;
+if (!MONGODB_URI) {
+  throw new Error('MONGODB_URI environment variable is required.');
+}
+if (/prod|production|adpayon_prod/i.test(MONGODB_URI)) {
+  throw new Error('FAIL-CLOSED: Refusing to run test script against a production database URI.');
+}
 
 async function createPhoneTestTask() {
   await mongoose.connect(MONGODB_URI);
+  const dbName = mongoose.connection.name;
+  if (!['adpayon_sandbox', 'adpayon_test', 'adpayon_dev'].includes(dbName)) {
+    throw new Error(`FAIL-CLOSED: Refusing to write test data to database "${dbName}".`);
+  }
   console.log('Connected to MongoDB database:', mongoose.connection.name);
 
   // 1. Find earner Krishna

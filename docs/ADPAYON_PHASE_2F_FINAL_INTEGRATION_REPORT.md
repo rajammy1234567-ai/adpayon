@@ -33,11 +33,11 @@ Verified the complete connected workflow against real MongoDB 7 (`adpayon_test`)
 
 ## 5. Additive Sandbox UAT Dataset (`adpayon_sandbox`)
 Seeded via `apps/api/src/scripts/seedPhase2fUat.ts` (zero deletions, all existing records preserved):
-- **Super Admin:** `+919000000001` / `UatAdmin!2026`
-- **Customer (`UATROOT1`):** `+919000000010` / `UatUser!2026` (seeded `100,000` synthetic redeemable pts)
-- **Advertiser A (`ACTIVE`):** `+919000000101` / `UatAdv!2026` (`SPN-7HPCQ4BH7S5W`, ₹5,000 funded, ₹1,000 reserved for `Alpha UAT Active Campaign`, ₹4,000 available, 1 published task `Alpha UAT Watch Task`)
-- **Advertiser B (`ACTIVE`):** `+919000000102` / `UatAdv!2026` (`SPN-65ZXMRTSTPGK`, ₹2,000 available)
-- **Pending Advertiser (`PENDING_APPROVAL`):** `+919000000103` / `UatAdv!2026` (no Sponsor ID yet — ready for approval test)
+- **Super Admin:** `+919000000001` / `<configured via local UAT seed>`
+- **Customer (`UATROOT1`):** `+919000000010` / `<configured via local UAT seed>` (seeded `100,000` synthetic redeemable pts)
+- **Advertiser A (`ACTIVE`):** `+919000000101` / `<configured via local UAT seed>` (`SPN-7HPCQ4BH7S5W`, ₹5,000 funded, ₹1,000 reserved for `Alpha UAT Active Campaign`, ₹4,000 available, 1 published task `Alpha UAT Watch Task`)
+- **Advertiser B (`ACTIVE`):** `+919000000102` / `<configured via local UAT seed>` (`SPN-65ZXMRTSTPGK`, ₹2,000 available)
+- **Pending Advertiser (`PENDING_APPROVAL`):** `+919000000103` / `<configured via local UAT seed>` (no Sponsor ID yet — ready for approval test)
 - **Mock Recharge Transactions (`UATROOT1`):** `SUCCESS` (₹199 Jio), `PENDING` (₹199 Airtel, hold active), `REFUNDED` (₹199 Vi)
 - **Notifications (`UATROOT1`):** Welcome announcement visible in bell icon + Notification Center.
 
@@ -71,5 +71,5 @@ Seeded via `apps/api/src/scripts/seedPhase2fUat.ts` (zero deletions, all existin
 - **Advertiser Budget Atomicity (`budgetService.ts`):** Converted `creditAdvertiserBudget`, `reserveCampaignBudget`, `releaseCampaignBudget`, and `commitTaskSpend` to MongoDB multi-document transactions (`mongoose.startSession()` + `session.withTransaction()`), removing non-transactional catch-block compensation. Added optional `session?: ClientSession` propagation.
 - **Task Approval Cross-Module Atomicity (`adminTask.controller.ts`):** Wrapped `TaskCompletion` claim, `Task.completionsCount` increment, `WalletLedgerEntry` credit, `commitTaskSpend` (advertiser balance + ledger), and `Campaign.spentBudgetPaise` increment in one MongoDB transaction; notifications fire only after commit.
 - **Recharge Crash Recovery (`rechargeService.ts`):** Wrapped creation + `WITHDRAWAL_HOLD` + `POINTS_RESERVED`, `settleSuccess`, and `settleRefund` in MongoDB transactions, and added `recoverIncompleteRecharges()` for durable restart recovery.
-- **Restricted Admin Provisioned:** Added synthetic Restricted Admin (`+919000000002` / `UatRestricted!2026`, `CLIENT_DEMO_ADMIN`, `isDemoAdmin: true`, `demoPasswordOnly: false`).
+- **Restricted Admin Provisioned:** Added synthetic Restricted Admin (`+919000000002` / `<configured via local UAT seed>`, `CLIENT_DEMO_ADMIN`, `isDemoAdmin: true`, `demoPasswordOnly: false`).
 - **Crash-Recovery Tests (`financialCrashRecovery.test.ts`):** **4/4 passed** (including real `SIGKILL` child-process rollback). Combined regression total: **45/45 passed, 0 failed, 0 skipped**.

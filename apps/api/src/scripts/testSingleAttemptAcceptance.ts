@@ -9,8 +9,14 @@ import { WalletLedgerEntry } from '../models/WalletLedgerEntry';
 import { VerificationEvidence } from '../models/VerificationEvidence';
 import { generateAccessToken } from '../services/tokenService';
 
-const API_BASE = 'http://127.0.0.1:5001';
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://adpayon_sandbox_app:iVnmAHoCRlvKXHvc@adpayon-dev.3tcl8bz.mongodb.net/adpayon_sandbox?retryWrites=true&w=majority';
+const API_BASE = process.env.API_BASE_URL || 'http://127.0.0.1:5001';
+const MONGODB_URI = process.env.MONGODB_URI;
+if (!MONGODB_URI) {
+  throw new Error('MONGODB_URI environment variable is required.');
+}
+if (/prod|production|adpayon_prod/i.test(MONGODB_URI)) {
+  throw new Error('FAIL-CLOSED: Refusing to run acceptance test against a production database URI.');
+}
 
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
@@ -20,6 +26,10 @@ async function runSingleAttemptAcceptanceTest() {
   console.log('=== SINGLE UNINTERRUPTED AWAY ATTEMPT ACCEPTANCE TEST ===\n');
 
   await mongoose.connect(MONGODB_URI);
+  const dbName = mongoose.connection.name;
+  if (!['adpayon_sandbox', 'adpayon_test', 'adpayon_dev'].includes(dbName)) {
+    throw new Error(`FAIL-CLOSED: Refusing to run acceptance test against database "${dbName}".`);
+  }
   console.log('1. Connected to MongoDB database:', mongoose.connection.name);
 
   // 1. Identify active sandbox earner user
