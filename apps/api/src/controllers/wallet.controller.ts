@@ -37,9 +37,17 @@ const MIN_WITHDRAWAL_POINTS = MIN_WITHDRAWAL_COINS;
  * Helper to compute authoritative user balance from double-entry ledger and verified completions.
  */
 async function computeUserBalance(userId: Types.ObjectId, session?: ClientSession) {
-  const ledgerEntries = await WalletLedgerEntry.find({ userId }).session(session || null);
+  const [ledgerEntries, completions] = await Promise.all([
+    WalletLedgerEntry.find({ userId })
+      .select('status entryType amountPaise pointsEquivalent metadata referenceEntity referenceId')
+      .session(session || null)
+      .lean(),
+    TaskCompletion.find({ userId, status: 'VERIFIED' })
+      .select('_id rewardPoints')
+      .session(session || null)
+      .lean(),
+  ]);
   const balance = ledgerBalance(ledgerEntries);
-  const completions = await TaskCompletion.find({ userId, status: 'VERIFIED' }).session(session || null);
   const recorded = new Set(
     ledgerEntries
       .filter((e) => e.referenceEntity === 'TaskCompletion' && e.referenceId)
@@ -124,7 +132,12 @@ export async function getWalletTransactions(req: AuthenticatedRequest, res: Resp
     }
 
     const [entries, total] = await Promise.all([
-      WalletLedgerEntry.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      WalletLedgerEntry.find(filter)
+        .select('_id entryType amountPaise pointsEquivalent status notes metadata createdAt')
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
       WalletLedgerEntry.countDocuments(filter),
     ]);
 

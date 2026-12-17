@@ -14,7 +14,8 @@
       "versionCode": 3,
       "permissions": [
         "INTERNET",
-        "ACCESS_NETWORK_STATE"
+        "ACCESS_NETWORK_STATE",
+        "POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -24,6 +25,13 @@
     "plugins": [
       "expo-secure-store",
       "expo-video",
+      [
+        "expo-notifications",
+        {
+          "color": "#7C3AED",
+          "defaultChannel": "default"
+        }
+      ],
       "./plugins/withAndroidTargetSdk36",
       [
         "./plugins/withScopedPackageQueries",
@@ -32,6 +40,7 @@
         ]
       ],
       "./plugins/withPackageInstallChecker",
+      "./plugins/withPlayInstallReferrer",
       "expo-status-bar"
     ],
     "extra": {

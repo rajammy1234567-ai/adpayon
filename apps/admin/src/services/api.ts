@@ -822,6 +822,131 @@ class ApiClient {
       body: JSON.stringify(data),
     });
   }
+
+  // Centralized Push & In-App Notification Management
+  public async getPushProviderStatus() {
+    return this.request<{ success: boolean; data: any }>('/admin/notifications/provider/status');
+  }
+  public async listAdminNotifications(params?: { status?: string; type?: string; page?: number; limit?: number }) {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.type) qs.set('type', params.type);
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const query = qs.toString();
+    return this.request<{ success: boolean; data: { items: any[]; pagination: Pagination } }>(
+      `/admin/notifications${query ? `?${query}` : ''}`
+    );
+  }
+  public async getAdminNotificationDetails(id: string) {
+    return this.request<{ success: boolean; data: { campaign: any; sampleFailures: any[] } }>(
+      `/admin/notifications/${id}`
+    );
+  }
+  public async previewNotificationAudience(payload: { audienceType: string; audienceFilter?: any }) {
+    return this.request<{ success: boolean; data: { audienceCount: number } }>(
+      '/admin/notifications/preview-audience',
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+  }
+  public async createAdminNotification(payload: any) {
+    return this.request<{ success: boolean; data: any }>('/admin/notifications', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async cancelAdminNotification(id: string) {
+    return this.request<{ success: boolean; data: any }>(`/admin/notifications/${id}/cancel`, {
+      method: 'POST',
+    });
+  }
+  public async retryAdminNotification(id: string) {
+    return this.request<{ success: boolean; data: any }>(`/admin/notifications/${id}/retry`, {
+      method: 'POST',
+    });
+  }
+  public async processDueNotifications() {
+    return this.request<{ success: boolean; data: any }>('/admin/notifications/process-due', {
+      method: 'POST',
+    });
+  }
+
+  // Advertiser Management (Super Admin)
+  public async listAdminAdvertisers(params?: { status?: string; search?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.search) qs.set('search', params.search);
+    const query = qs.toString();
+    return this.request<{ success: boolean; data: { items: any[] } }>(
+      `/admin/advertisers${query ? `?${query}` : ''}`
+    );
+  }
+  public async approveAdminAdvertiser(id: string, existingSponsorId?: string) {
+    return this.request<{ success: boolean; data: any }>(`/admin/advertisers/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(existingSponsorId ? { existingSponsorId } : {}),
+    });
+  }
+  public async rejectAdminAdvertiser(id: string, reason: string) {
+    return this.request<{ success: boolean; data: any }>(`/admin/advertisers/${id}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+  public async suspendAdminAdvertiser(id: string, reason: string) {
+    return this.request<{ success: boolean; data: any }>(`/admin/advertisers/${id}/suspend`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+  public async fundAdminAdvertiser(
+    id: string,
+    payload: { amountPaise: number; reason: string; idempotencyKey: string }
+  ) {
+    return this.request<{ success: boolean; data: any }>(`/admin/advertisers/${id}/fund`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async getAdminAdvertiserLedger(id: string) {
+    return this.request<{ success: boolean; data: { items: any[] } }>(
+      `/admin/advertisers/${id}/ledger`
+    );
+  }
+  public async listAdminAdvertiserTasks(status = 'DRAFT') {
+    return this.request<{ success: boolean; data: { items: any[]; eligibleUserCount: number } }>(
+      `/admin/advertisers/tasks?status=${encodeURIComponent(status)}`
+    );
+  }
+  public async approveAdminAdvertiserTask(
+    id: string,
+    payload: { action: 'APPROVE' | 'REJECT'; rewardPoints?: number; offlineCommercialAuthorized?: boolean; reason?: string }
+  ) {
+    return this.request<{ success: boolean; data: { task: any } }>(
+      `/admin/advertisers/tasks/${id}/approve`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+  }
+
+  // Mobile Recharge Management (Super Admin)
+  public async listAdminRecharges(params?: { status?: string; search?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.search) qs.set('search', params.search);
+    const query = qs.toString();
+    return this.request<{ success: boolean; data: { provider: any; counts: Record<string, number>; items: any[] } }>(
+      `/admin/recharges${query ? `?${query}` : ''}`
+    );
+  }
+  public async reconcileAdminRecharge(
+    id: string,
+    payload: { action: 'MARK_SUCCESS' | 'REFUND' | 'CHECK_STATUS'; notes: string }
+  ) {
+    return this.request<{ success: boolean; data: any }>(`/admin/recharges/${id}/reconcile`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
 }
 
 export const api = new ApiClient();

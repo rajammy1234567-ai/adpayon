@@ -6,7 +6,9 @@ import {
   WalletLedgerEntry,
   AdminAuditLog,
   AuthSecurityEvent,
+  RankPolicy,
 } from '../models';
+import { evaluateAllRanks, RANK_TIERS, RankTierDefinition } from '@adpayon/shared';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import {
   MAX_REFERRAL_LEVELS,
@@ -284,11 +286,56 @@ export async function getAdminUserReferralNetwork(
     return;
   }
 
-  const downlineUsers = await User.find({ ancestors: target._id })
-    .select('name mobile referralCode status ancestors directReferralsCount createdAt')
-    .sort({ createdAt: -1 })
-    .limit(500)
-    .lean();
+  const [downlineUsers, rankPolicy] = await Promise.all([
+    User.find({ ancestors: target._id })
+      .select('name mobile referralCode status ancestors directReferralsCount createdAt pointsBalance')
+      .sort({ createdAt: -1 })
+      .limit(500)
+      .lean(),
+    RankPolicy.findOne({ key: 'global' }).lean(),
+  ]);
+
+  const allIds = [target._id as Types.ObjectId, ...downlineUsers.map((d) => d._id as Types.ObjectId)];
+  const downlineCountAgg =
+    allIds.length > 0
+      ? await User.aggregate([
+          { $match: { ancestors: { $in: allIds } } },
+          { $project: { _id: 1, ancestors: 1 } },
+          { $unwind: '$ancestors' },
+          { $match: { ancestors: { $in: allIds } } },
+          { $group: { _id: '$ancestors', uniqueMembers: { $addToSet: '$_id' } } },
+          { $project: { totalDownlineCount: { $size: '$uniqueMembers' } } },
+        ])
+      : [];
+
+  const downlineCountMap = new Map<string, number>();
+  for (const row of downlineCountAgg) {
+    if (row._id) downlineCountMap.set(row._id.toString(), row.totalDownlineCount || 0);
+  }
+
+  const rawTiers =
+    rankPolicy?.tiers && rankPolicy.tiers.length > 0 ? rankPolicy.tiers : RANK_TIERS;
+  const tiers = rawTiers.map((t: any) => ({
+    ...t,
+    teamRankRequirements: t.teamRankRequirements || {},
+  })) as readonly RankTierDefinition[];
+  const rankApproved = rankPolicy?.policyStatus === 'APPROVED';
+  const incomeBasisApproved = Boolean(rankPolicy?.incomeBasisApproved);
+
+  const computeRankLabel = (directCount: number, totalTeamCount: number, pointsBalance?: number) => {
+    const ev = evaluateAllRanks(
+      {
+        directCount,
+        totalTeamCount,
+        totalIncome: incomeBasisApproved ? (pointsBalance ?? 0) : null,
+        incomeBasisApproved,
+        teamRankCounts: {},
+      },
+      tiers
+    );
+    const verified = rankApproved ? ev.highestQualifiedRank : null;
+    return { rank: verified, rankLabel: verified || 'Unranked' };
+  };
 
   const levelsMap = new Map<number, any[]>();
   for (let l = 1; l <= MAX_REFERRAL_LEVELS; l++) levelsMap.set(l, []);
@@ -298,13 +345,19 @@ export async function getAdminUserReferralNetwork(
     const idxFromEnd = [...anc].reverse().indexOf(target._id.toString());
     const level = idxFromEnd >= 0 ? idxFromEnd + 1 : 0;
     if (level >= 1 && level <= MAX_REFERRAL_LEVELS) {
+      const directCount = d.directReferralsCount || 0;
+      const totalTeamCount = downlineCountMap.get(d._id.toString()) || 0;
+      const { rank, rankLabel } = computeRankLabel(directCount, totalTeamCount, (d as any).pointsBalance);
       levelsMap.get(level)!.push({
         id: d._id.toString(),
         name: d.name,
         referralCode: d.referralCode,
         mobileMasked: maskMobile(d.mobile),
         status: d.status,
-        directReferralsCount: d.directReferralsCount || 0,
+        directReferralsCount: directCount,
+        totalDownlineCount: totalTeamCount,
+        rank,
+        rankLabel,
         joinedAt: d.createdAt,
       });
     }
@@ -332,6 +385,7 @@ export async function getAdminUserReferralNetwork(
         mobileMasked: maskMobile(target.mobile),
         status: target.status,
         directReferralsCount: target.directReferralsCount || 0,
+        totalDownlineCount: downlineCountMap.get(target._id.toString()) || 0,
       },
       sponsor: sponsor
         ? {

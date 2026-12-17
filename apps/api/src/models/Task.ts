@@ -1,4 +1,5 @@
 import { Schema, model, Document, Types } from 'mongoose';
+import { generateTaskId, TASK_ID_REGEX } from '../utils/publicIds';
 
 export type TaskCategory =
   | 'IN_APP_ACTION'
@@ -73,6 +74,7 @@ export interface ITaskTargeting {
 
 export interface ITask extends Document {
   _id: Types.ObjectId;
+  taskCode?: string; // Permanent public Task ID (TSK-XXXXXXXXXXXX)
   campaignId: Types.ObjectId;
   title: string;
   description: string;
@@ -103,6 +105,18 @@ export interface ITask extends Document {
 
 const taskSchema = new Schema<ITask>(
   {
+    taskCode: {
+      type: String,
+      required: false,
+      immutable: true,
+      trim: true,
+      uppercase: true,
+      default: () => generateTaskId(),
+      validate: {
+        validator: (v: string | undefined) => !v || TASK_ID_REGEX.test(v),
+        message: 'Task ID must match format TSK-XXXXXXXXXXXX',
+      },
+    },
     campaignId: {
       type: Schema.Types.ObjectId,
       ref: 'Campaign',
@@ -328,6 +342,14 @@ const taskSchema = new Schema<ITask>(
   }
 );
 
+taskSchema.index(
+  { taskCode: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { taskCode: { $type: 'string' } },
+    name: 'uniq_task_public_code',
+  }
+);
 taskSchema.index({ status: 1, createdAt: -1 });
 taskSchema.index({ status: 1, expiresAt: 1 });
 taskSchema.index({ campaignId: 1, status: 1 });

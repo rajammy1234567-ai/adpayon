@@ -94,6 +94,17 @@ export async function connectMongo(): Promise<Connection | null> {
               `CRITICAL SECURITY FAILURE: Test server expected 'adpayon_test' but connected to '${activeDbName}'. Terminating.`
             );
           }
+        } else if (env.MONGODB_DB_NAME === 'adpayon_performance_test') {
+          if (activeDbName !== 'adpayon_performance_test') {
+            logger.fatal(
+              { activeDbName, expected: 'adpayon_performance_test' },
+              'CRITICAL SECURITY VIOLATION: Performance test server connected to unexpected database! Failing closed.'
+            );
+            await mongoose.disconnect().catch(() => {});
+            throw new Error(
+              `CRITICAL SECURITY FAILURE: Performance server expected 'adpayon_performance_test' but connected to '${activeDbName}'. Terminating.`
+            );
+          }
         } else if (env.APP_ENV === 'client_staging' || env.APP_ENV === 'staging' || env.MONGODB_DB_NAME === 'adpayon_client_staging') {
           if (activeDbName !== 'adpayon_client_staging') {
             logger.fatal(

@@ -36,7 +36,7 @@ export const TermsConditionsScreen: React.FC = () => {
 
           <Text style={styles.title}>2. Earning Policy & Rewards</Text>
           <Text style={styles.text}>
-            सभी tasks, video watch, quiz और offers के रिवॉर्ड Coins के रूप में दिए जाते हैं। 1,000 Coins का मूल्य ₹10 के बराबर है। किसी भी प्रकार के ऑटोमेशन, बॉट या फेक सबमिशन पर खाता बिना किसी पूर्व सूचना के स्थायी रूप से निलंबित कर दिया जाएगा।
+            सभी tasks, video watch, quiz और offers के रिवॉर्ड Points (PTS) के रूप में दिए जाते हैं। वास्तविक रिडेम्पशन रेट सक्रिय पॉलिसी के अनुसार लागू होता है। किसी भी प्रकार के ऑटोमेशन, बॉट या फेक सबमिशन पर खाता बिना किसी पूर्व सूचना के स्थायी रूप से निलंबित कर दिया जाएगा।
           </Text>
 
           <Text style={styles.title}>3. Referral & 5 Level Program</Text>

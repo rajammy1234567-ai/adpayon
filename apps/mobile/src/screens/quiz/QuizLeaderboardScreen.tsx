@@ -84,7 +84,7 @@ export const QuizLeaderboardScreen: React.FC = () => {
       claimReward(1000, 'ENGAGEMENT', `Daily Quiz Participation: Score ${finalScore} pts`);
       appAlert(
         'Quiz Completed! 🎓',
-        `Final Score: ${finalScore} / 300 pts! ₹10.00 (1,000 paise) prize credited to wallet.`
+        `Final Score: ${finalScore} / 300 PTS! 1,000 PTS reward credited to wallet.`
       );
     }
   };
@@ -102,7 +102,7 @@ export const QuizLeaderboardScreen: React.FC = () => {
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
       <Header
         title={t('gamification.quizTitle')}
-        subtitle="Win daily pool prizes up to ₹250.00 every 24 hours"
+        subtitle="Win daily pool prizes in PTS every 24 hours"
       />
 
       {/* Tabs */}
@@ -211,7 +211,7 @@ export const QuizLeaderboardScreen: React.FC = () => {
               <Text style={styles.finishedTitle}>Quiz Complete!</Text>
               <Text style={styles.finishedScore}>Final Score: {score} pts</Text>
               <Text style={styles.finishedSub}>
-                Reward of ₹10.00 credited to your wallet ledger. You are ranked #3 on today's leaderboard!
+                Reward of 1,000 PTS credited to your wallet ledger. You are ranked #3 on today's leaderboard!
               </Text>
               <Button
                 title="View Leaderboard"

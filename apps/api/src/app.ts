@@ -14,6 +14,7 @@ import { userTaskRouter } from './routes/userTask.routes';
 import { webhookTaskRouter } from './routes/webhookTask.routes';
 import { walletRouter } from './routes/wallet.routes';
 import { privacyRouter } from './routes/privacy.routes';
+import { referralLinkRouter } from './routes/referralLink.routes';
 import { newsRouter } from './routes/news.routes';
 import { categoryRouter } from './routes/category.routes';
 import { offerRouter } from './routes/offer.routes';
@@ -27,6 +28,9 @@ import { appConfigRouter } from './routes/appConfig.routes';
 import { offer18Router } from './routes/offer18.routes';
 import { adminReferralRouter } from './routes/adminReferral.routes';
 import { adConfigRouter } from './routes/adConfig.routes';
+import { notificationRouter } from './routes/notification.routes';
+import { advertiserRouter } from './routes/advertiser.routes';
+import { rechargeRouter } from './routes/recharge.routes';
 import { notFoundHandler } from './middleware/notFound';
 import { errorHandler } from './middleware/errorHandler';
 
@@ -121,7 +125,11 @@ export function createApp(): Application {
   app.use('/api', offer18Router);
   app.use('/api', adminReferralRouter);
   app.use('/api', adConfigRouter);
+  app.use('/api', notificationRouter);
+  app.use('/api', advertiserRouter);
+  app.use('/api', rechargeRouter);
   app.use('/', privacyRouter);
+  app.use('/', referralLinkRouter);
 
   // 404 Fallback
   app.use(notFoundHandler);

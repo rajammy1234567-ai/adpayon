@@ -9,6 +9,7 @@ import {
   Clock,
   ShieldCheck,
   Search,
+  Copy,
   AlertCircle,
   Sparkles,
   Ban,
@@ -114,6 +115,8 @@ export const Tasks: React.FC = () => {
   const filteredTasks = tasks.filter(
     (t) =>
       t.title.toLowerCase().includes(search.toLowerCase()) ||
+      (t.taskCode || '').toLowerCase().includes(search.toLowerCase()) ||
+      (t.sponsorId || t.campaign?.sponsorId || '').toLowerCase().includes(search.toLowerCase()) ||
       (t.campaign?.name || '').toLowerCase().includes(search.toLowerCase())
   );
 
@@ -135,6 +138,30 @@ export const Tasks: React.FC = () => {
             <p className="text-xs text-slate-400 mt-0.5">
               {row.campaign ? row.campaign.name : `Campaign ID: ${row.campaignId.slice(-6)}`}
             </p>
+            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+              {row.taskCode && (
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText(row.taskCode!)}
+                  title="Copy permanent Task ID"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25"
+                >
+                  {row.taskCode}
+                  <Copy className="w-2.5 h-2.5" />
+                </button>
+              )}
+              {(row.sponsorId || row.campaign?.sponsorId) && (
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText((row.sponsorId || row.campaign?.sponsorId)!)}
+                  title="Copy permanent Sponsor ID"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-violet-500/15 text-violet-300 border border-violet-500/30 hover:bg-violet-500/25"
+                >
+                  {row.sponsorId || row.campaign?.sponsorId}
+                  <Copy className="w-2.5 h-2.5" />
+                </button>
+              )}
+            </div>
           </div>
         );
       },

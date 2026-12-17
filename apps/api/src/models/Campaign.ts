@@ -1,9 +1,12 @@
 import { Schema, model, Document, Types } from 'mongoose';
+import { SPONSOR_ID_REGEX } from '../utils/publicIds';
 
 export type CampaignStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'ARCHIVED';
 
 export interface ICampaign extends Document {
   _id: Types.ObjectId;
+  sponsorRef?: Types.ObjectId; // Reference to canonical Sponsor identity
+  sponsorId?: string; // Permanent public Sponsor ID shared across advertiser's campaigns (SPN-XXXXXXXXXXXX)
   name: string;
   advertiserName: string;
   description?: string;
@@ -22,6 +25,23 @@ export interface ICampaign extends Document {
 
 const campaignSchema = new Schema<ICampaign>(
   {
+    sponsorRef: {
+      type: Schema.Types.ObjectId,
+      ref: 'Sponsor',
+      required: false,
+      immutable: true,
+    },
+    sponsorId: {
+      type: String,
+      required: false,
+      immutable: true,
+      trim: true,
+      uppercase: true,
+      validate: {
+        validator: (v: string | undefined) => !v || SPONSOR_ID_REGEX.test(v),
+        message: 'Sponsor ID must match format SPN-XXXXXXXXXXXX',
+      },
+    },
     name: {
       type: String,
       required: [true, 'Campaign name is required'],
@@ -98,6 +118,8 @@ const campaignSchema = new Schema<ICampaign>(
 campaignSchema.index({ status: 1, createdAt: -1 });
 campaignSchema.index({ isSandbox: 1, status: 1 });
 campaignSchema.index({ advertiserName: 1 });
+campaignSchema.index({ sponsorId: 1, createdAt: -1 });
+campaignSchema.index({ sponsorRef: 1, status: 1 });
 campaignSchema.index({ createdAt: -1 });
 
 export const Campaign = model<ICampaign>('Campaign', campaignSchema);

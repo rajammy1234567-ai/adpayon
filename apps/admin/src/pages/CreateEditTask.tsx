@@ -743,7 +743,7 @@ export const CreateEditTask: React.FC = () => {
           </Link>
           <div>
             <h1 className="text-2xl font-bold text-white tracking-tight">
-              {isEdit ? 'Edit Task Specification' : 'Create Task Specification'}
+              {isEdit ? 'Edit Task' : 'Create Task'}
             </h1>
             <p className="text-xs text-slate-400 mt-0.5">
               Configure rewards, article reading content, single-question quiz verification, and expiry limits.
@@ -2143,6 +2143,24 @@ export const CreateEditTask: React.FC = () => {
               </div>
             </div>
           </details>
+
+          {/* SIMPLE LIVE REWARD ALLOCATION SUMMARY */}
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 grid grid-cols-3 gap-4 text-xs">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-slate-400">Points per completion</p>
+              <p className="text-base font-extrabold text-white mt-0.5">{(Number(rewardPoints) || 0).toLocaleString('en-US')} PTS</p>
+            </div>
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-slate-400">Max participants</p>
+              <p className="text-base font-extrabold text-white mt-0.5">{(Number(totalCap) || 0).toLocaleString('en-US')}</p>
+            </div>
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-slate-400">Total potential allocation</p>
+              <p className="text-base font-extrabold text-emerald-300 mt-0.5">
+                {((Number(rewardPoints) || 0) * (Number(totalCap) || 0)).toLocaleString('en-US')} PTS
+              </p>
+            </div>
+          </div>
 
           {/* DRAFT SAFETY NOTE */}
           <div className="rounded-xl border border-obsidian-700 bg-obsidian-800/50 p-4 text-xs text-slate-300 flex items-start gap-3">

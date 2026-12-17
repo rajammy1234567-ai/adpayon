@@ -141,6 +141,7 @@ const userSchema = new Schema<IUser>(
 userSchema.index({ sponsorId: 1, createdAt: -1 });
 userSchema.index({ ancestors: 1, createdAt: -1 });
 userSchema.index({ sponsorId: 1, status: 1 });
+userSchema.index({ ancestors: 1, status: 1 });
 
 export const User = model<IUser>('User', userSchema);
 

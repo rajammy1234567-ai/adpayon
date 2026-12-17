@@ -11,14 +11,17 @@ import {
 import { RankPolicy } from '../models/RankPolicy';
 import { User } from '../models/User';
 import { AdminAuditLog } from '../models/AdminAuditLog';
+import { policyCache } from '../utils/boundedCache';
 
 async function getOrCreateRankPolicy() {
-  let policy = await RankPolicy.findOne({ key: 'global' }).lean();
-  if (!policy) {
-    const created = await RankPolicy.create({ key: 'global' });
-    policy = created.toObject();
-  }
-  return policy;
+  return policyCache.getOrLoad('rankPolicy:global', async () => {
+    let policy = await RankPolicy.findOne({ key: 'global' }).lean();
+    if (!policy) {
+      const created = await RankPolicy.create({ key: 'global' });
+      policy = created.toObject();
+    }
+    return policy;
+  });
 }
 
 /**
@@ -61,8 +64,8 @@ export async function getMyRankProgress(req: AuthenticatedRequest, res: Response
   const [user, policy, directCount, totalTeamCount] = await Promise.all([
     User.findById(userId).select('name referralCode pointsBalance').lean(),
     getOrCreateRankPolicy(),
-    User.countDocuments({ referredBy: userId }),
-    User.countDocuments({ referralPath: userId }),
+    User.countDocuments({ sponsorId: req.user!._id }),
+    User.countDocuments({ ancestors: req.user!._id }),
   ]);
 
   if (!user) {

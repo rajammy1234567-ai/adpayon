@@ -50,7 +50,7 @@ export const HelpSupportScreen: React.FC = () => {
     },
     {
       q: '1,000 Coins = कितने रुपये?',
-      a: 'Adpayon में 1,000 Coins = ₹10 (अर्थात 100 Coins = ₹1.00) होते हैं।',
+      a: 'Adpayon में सभी रिवॉर्ड Points (PTS) के रूप में दिए जाते हैं। वास्तविक रिडेम्पशन रेट सक्रिय पॉलिसी के अनुसार लागू होता है।',
     },
     {
       q: 'Referral commission कब क्रेडिट होता है?',

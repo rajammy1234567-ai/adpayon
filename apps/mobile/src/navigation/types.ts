@@ -58,5 +58,6 @@ export type RootStackParamList = {
   YouTubeLearningTask: { taskId: string; assignmentId?: string };
   ArticleReadTask: { taskId: string; assignmentId?: string };
   AppInstallTask: { taskId: string; assignmentId?: string };
+  Notifications: undefined;
 };
 

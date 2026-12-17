@@ -189,18 +189,26 @@ export async function loginAdmin(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // 4b. Staging-only Client Demo Admin password-only login (never enabled for owner/super-admin or production)
-  if (isClientDemoPasswordOnlyAllowed(user)) {
+  // 4b. Local sandbox-only direct password login (strictly disabled in production/staging)
+  const activeDbName = mongoose.connection.db?.databaseName;
+  const isLocalSandbox =
+    env.NODE_ENV === 'sandbox' &&
+    env.APP_ENV !== 'production' &&
+    env.APP_ENV !== 'client_staging' &&
+    env.APP_ENV !== 'staging' &&
+    activeDbName === 'adpayon_sandbox';
+
+  if (isLocalSandbox || isClientDemoPasswordOnlyAllowed(user)) {
     const ipAddress = req.ip || '127.0.0.1';
-    const userAgent = req.headers['user-agent'] || 'AdpayonClientDemoAdmin';
+    const userAgent = req.headers['user-agent'] || (isLocalSandbox ? 'AdpayonSandboxAdmin' : 'AdpayonClientDemoAdmin');
     const session = await createAuthSession(user._id, user.role, user.mobile!, userAgent, ipAddress);
 
     await AdminAuditLog.create({
       adminId: user._id,
-      action: 'ADMIN_DEMO_LOGIN_SUCCESS',
+      action: isLocalSandbox ? 'ADMIN_SANDBOX_DIRECT_LOGIN_SUCCESS' : 'ADMIN_DEMO_LOGIN_SUCCESS',
       targetEntity: 'AdminSession',
       targetId: user._id.toString(),
-      details: { ip: ipAddress, userAgent, demoPasswordOnly: true },
+      details: { ip: ipAddress, userAgent, sandboxDirectLogin: isLocalSandbox, demoPasswordOnly: !isLocalSandbox },
       ipAddress,
     });
 

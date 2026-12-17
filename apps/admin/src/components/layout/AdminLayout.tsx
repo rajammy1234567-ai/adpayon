@@ -19,6 +19,9 @@ import {
   Store,
   Video,
   Image as ImageIcon,
+  Bell,
+  Briefcase,
+  Smartphone,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { API_BASE, isSandboxMode } from '../../services/api';
@@ -55,6 +58,9 @@ export const AdminLayout: React.FC = () => {
     { to: '/redemptions', label: 'Redemption & Payouts', icon: <Gift className="w-5 h-5" /> },
     { to: '/referrals', label: 'Referral Network', icon: <UserCheck className="w-5 h-5" /> },
     { to: '/ads', label: 'AdMob & Ads', icon: <Sparkles className="w-5 h-5" /> },
+    { to: '/notifications', label: 'Notifications', icon: <Bell className="w-5 h-5" /> },
+    { to: '/advertisers', label: 'Advertisers', icon: <Briefcase className="w-5 h-5" /> },
+    { to: '/recharges', label: 'Recharges', icon: <Smartphone className="w-5 h-5" /> },
     { to: '/offer-submissions', label: 'Offer Verification', icon: <Gift className="w-5 h-5" /> },
     { to: '/offers', label: 'Offers & Earn', icon: <Gift className="w-5 h-5" /> },
     { to: '/cashback', label: 'Cashback & Stores', icon: <Store className="w-5 h-5" /> },

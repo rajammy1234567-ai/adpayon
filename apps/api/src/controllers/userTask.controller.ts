@@ -655,6 +655,7 @@ export async function startTask(req: AuthenticatedRequest, res: Response): Promi
       assignment: {
         id: assignment._id.toString(),
         taskId: task._id.toString(),
+        taskCode: task.taskCode || null,
         title: task.title,
         category: task.category,
         verificationMethod: task.verificationMethod,
@@ -1425,6 +1426,7 @@ export async function getTaskStatus(req: AuthenticatedRequest, res: Response): P
         task: task
           ? {
               id: task._id.toString(),
+              taskCode: task.taskCode || null,
               title: task.title,
               description: task.description,
               category: task.category,
@@ -1463,6 +1465,7 @@ export async function getTaskStatus(req: AuthenticatedRequest, res: Response): P
       task: task
         ? {
             id: task._id.toString(),
+            taskCode: task.taskCode || null,
             title: task.title,
             description: task.description,
             category: task.category,

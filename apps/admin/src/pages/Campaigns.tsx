@@ -77,6 +77,7 @@ export const Campaigns: React.FC = () => {
     (c) =>
       c.name.toLowerCase().includes(search.toLowerCase()) ||
       c.advertiserName.toLowerCase().includes(search.toLowerCase()) ||
+      (c.sponsorId || '').toLowerCase().includes(search.toLowerCase()) ||
       c.authorizedAgreementRef.toLowerCase().includes(search.toLowerCase())
   );
 
@@ -93,7 +94,20 @@ export const Campaigns: React.FC = () => {
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-400 mt-0.5">{row.advertiserName}</p>
+          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+            <p className="text-xs text-slate-400">{row.advertiserName}</p>
+            {row.sponsorId && (
+              <button
+                type="button"
+                onClick={() => navigator.clipboard?.writeText(row.sponsorId!)}
+                title="Copy permanent Sponsor ID"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-violet-500/15 text-violet-300 border border-violet-500/30 hover:bg-violet-500/25"
+              >
+                {row.sponsorId}
+                <Copy className="w-2.5 h-2.5" />
+              </button>
+            )}
+          </div>
         </div>
       ),
     },

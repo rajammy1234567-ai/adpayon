@@ -1,12 +1,14 @@
 import { OfferSubmission } from './models/OfferSubmission';
 import { RedemptionPolicy } from './models/RedemptionPolicy';
-import { NewsArticle, OTPChallenge, OtpRateLimit, WalletLedgerEntry, WithdrawalRequest } from './models';
+import { AdvertiserAccount, AdvertiserBudgetLedger, DevicePushToken, NewsArticle, NotificationCampaign, OTPChallenge, OtpRateLimit, PushDeliveryReceipt, RechargeTransaction, UserNotification, WalletLedgerEntry, WithdrawalRequest } from './models';
 import { Server } from 'node:http';
 import { app } from './app';
 import { env } from './config/env';
 import { logger } from './config/logger';
 import { connectMongo, disconnectMongo } from './db/mongoose';
 import { startNewsFeedScheduler, stopNewsFeedScheduler } from './services/newsFeedSync.service';
+import { startNotificationScheduler, stopNotificationScheduler } from './services/notifications/notificationWorker';
+import { getPushProviderDiagnostics } from './services/notifications/pushProvider';
 import { ensureStagingClientDemoAdmin, ensureOwnerAdminFromEnv } from './services/stagingDemoAdmin';
 import { getSmsProviderDiagnostics } from './services/sms';
 
@@ -16,6 +18,7 @@ let server: Server | null = null;
 async function gracefulShutdown(signal: string) {
   logger.info({ signal }, `Received ${signal}. Initiating graceful shutdown...`);
   stopNewsFeedScheduler();
+  stopNotificationScheduler();
 
   if (server) {
     server.close(async () => {
@@ -64,11 +67,13 @@ async function startServer(): Promise<void> {
       await connectMongo();
       // Financial idempotency must be enforced before accepting HTTP writes.
       // createIndexes only adds declared indexes; it never drops or resets collections.
-      await Promise.all([OfferSubmission.createIndexes(), RedemptionPolicy.createIndexes(), WalletLedgerEntry.createIndexes(), WithdrawalRequest.createIndexes(), NewsArticle.createIndexes(), OTPChallenge.createIndexes(), OtpRateLimit.createIndexes()]);
+      await Promise.all([OfferSubmission.createIndexes(), RedemptionPolicy.createIndexes(), WalletLedgerEntry.createIndexes(), WithdrawalRequest.createIndexes(), NewsArticle.createIndexes(), OTPChallenge.createIndexes(), OtpRateLimit.createIndexes(), DevicePushToken.createIndexes(), NotificationCampaign.createIndexes(), UserNotification.createIndexes(), PushDeliveryReceipt.createIndexes(), AdvertiserAccount.createIndexes(), AdvertiserBudgetLedger.createIndexes(), RechargeTransaction.createIndexes()]);
       await ensureOwnerAdminFromEnv();
       await ensureStagingClientDemoAdmin();
       startNewsFeedScheduler();
+      startNotificationScheduler();
       logger.info(getSmsProviderDiagnostics(), 'SMS provider diagnostics on startup');
+      logger.info(getPushProviderDiagnostics(), 'Push notification provider diagnostics on startup');
     } catch (err) {
       logger.fatal({ err }, 'Fatal: MongoDB connection or identity verification failed. Halting server startup.');
       process.exit(1);

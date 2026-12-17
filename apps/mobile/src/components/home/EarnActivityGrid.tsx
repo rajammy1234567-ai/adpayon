@@ -12,6 +12,8 @@ import {
   Gamepad2,
   Gift,
   Users,
+  ShoppingBag,
+  Smartphone,
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { MotionPress } from '../ui/MotionPrimitives';
@@ -112,6 +114,24 @@ export const EarnActivityGrid: React.FC = () => {
       iconColor: '#FACC15',
       Icon: Users,
       onPress: (nav) => nav.navigate('ReferralInvite'),
+    },
+    {
+      id: 'shopping',
+      title: 'Shopping',
+      subtitle: 'कैशबैक पाएं',
+      bgColor: '#E0F2FE',
+      iconColor: '#0284C7',
+      Icon: ShoppingBag,
+      onPress: (nav) => nav.navigate('ShoppingCashback'),
+    },
+    {
+      id: 'recharge',
+      title: 'Recharge',
+      subtitle: 'मोबाइल रिचार्ज',
+      bgColor: '#DCFCE7',
+      iconColor: '#16A34A',
+      Icon: Smartphone,
+      onPress: (nav) => nav.navigate('MobileRecharge'),
     },
   ];
 

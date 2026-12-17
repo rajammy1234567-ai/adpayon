@@ -80,6 +80,9 @@ const DEMO_ADMIN_ALLOWED_GET_PATTERNS: RegExp[] = [
   /^\/admin\/redemption-policy$/,
   /^\/admin\/ads\/config$/,
   /^\/admin\/config$/,
+  /^\/admin\/notifications(\/provider\/status|\/[a-zA-Z0-9_-]+)?$/,
+  /^\/admin\/advertisers(\/[a-zA-Z0-9_-]+\/ledger)?$/,
+  /^\/admin\/recharges$/,
 ];
 
 const DEMO_ADMIN_ALLOWED_MUTATIONS: Array<{ method: string; pattern: RegExp }> = [

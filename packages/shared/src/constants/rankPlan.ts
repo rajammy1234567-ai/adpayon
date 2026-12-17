@@ -226,7 +226,7 @@ export function evaluateRankTier(
       ? Math.max(0, tier.totalIncomeThreshold - input.totalIncome)
       : null;
 
-  const teamRankDetails = (Object.entries(tier.teamRankRequirements) as Array<[RankKey, number]>).map(
+  const teamRankDetails = (Object.entries(tier.teamRankRequirements || {}) as Array<[RankKey, number]>).map(
     ([rankKey, required]) => {
       const actual = input.teamRankCounts[rankKey] ?? 0;
       return {

@@ -24,6 +24,10 @@ import { CashbackManagement } from './pages/CashbackManagement';
 import { VideosManagement } from './pages/VideosManagement';
 import { ReferralManagement } from './pages/ReferralManagement';
 import { AdManagement } from './pages/AdManagement';
+import { NotificationsManagement } from './pages/NotificationsManagement';
+import { AdvertiserManagement } from './pages/AdvertiserManagement';
+import { AdvertiserPortal } from './pages/AdvertiserPortal';
+import { RechargeManagement } from './pages/RechargeManagement';
 import { Loader2 } from 'lucide-react';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -50,6 +54,7 @@ export const App: React.FC = () => {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<AdminLogin />} />
+          <Route path="/advertiser/*" element={<AdvertiserPortal />} />
 
           <Route
             path="/"
@@ -81,6 +86,9 @@ export const App: React.FC = () => {
             <Route path="videos" element={<VideosManagement />} />
             <Route path="referrals" element={<ReferralManagement />} />
             <Route path="ads" element={<AdManagement />} />
+            <Route path="notifications" element={<NotificationsManagement />} />
+            <Route path="advertisers" element={<AdvertiserManagement />} />
+            <Route path="recharges" element={<RechargeManagement />} />
             <Route path="audit-logs" element={<AuditLogs />} />
             <Route path="profile" element={<AdminProfile />} />
           </Route>

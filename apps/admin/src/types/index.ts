@@ -2,6 +2,8 @@ export type CampaignStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'ARCH
 
 export interface Campaign {
   id: string;
+  sponsorId?: string | null;
+  sponsorRef?: string | null;
   name: string;
   advertiserName: string;
   description?: string;
@@ -89,10 +91,13 @@ export interface AppInstallConfig {
 
 export interface Task {
   id: string;
+  taskCode?: string | null;
+  sponsorId?: string | null;
   campaignId: string;
   isSandbox?: boolean;
   campaign?: {
     id: string;
+    sponsorId?: string | null;
     name: string;
     advertiserName: string;
     status: CampaignStatus;

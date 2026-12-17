@@ -205,38 +205,6 @@ export const CreateEditCampaign: React.FC = () => {
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-              Authorized Agreement Reference *
-            </label>
-            <input
-              type="text"
-              required={!isSandbox}
-              placeholder={isSandbox ? 'e.g. SANDBOX_INTERNAL_QA' : 'e.g. AGR-SWG-2026-Q4-01'}
-              value={authorizedAgreementRef}
-              onChange={(e) => setAuthorizedAgreementRef(e.target.value)}
-              className="w-full rounded-xl border border-obsidian-600 bg-obsidian-800/80 px-4 py-2.5 text-sm font-mono text-emerald-400 placeholder-slate-500 focus:border-emerald-500 focus:outline-none transition"
-            />
-            <p className="mt-1 text-[10px] text-slate-400">
-              {isSandbox
-                ? 'Internal synthetic agreement reference. No commercial advertiser contract required.'
-                : 'Mandatory signed agreement reference. Campaign cannot be activated without verified agreement.'}
-            </p>
-          </div>
-
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-              Campaign Description & Internal Notes
-            </label>
-            <textarea
-              rows={3}
-              placeholder="Operational objectives, partner contacts, or target performance metrics..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-xl border border-obsidian-600 bg-obsidian-800/80 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none transition"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
               Advertiser Budget (INR) *
             </label>
             <div className="relative">
@@ -283,29 +251,64 @@ export const CreateEditCampaign: React.FC = () => {
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-              Start Date (Optional)
-            </label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="w-full rounded-xl border border-obsidian-600 bg-obsidian-800/80 px-4 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none transition"
-            />
-          </div>
+          <details className="md:col-span-2 group rounded-xl border border-obsidian-750 bg-obsidian-850/40 p-4">
+            <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-bold text-slate-300 uppercase tracking-wider select-none">
+              <span>Advanced Settings (Agreement, Description & Schedule)</span>
+              <span className="text-slate-400 text-xs font-mono group-open:rotate-180 transition-transform">▼</span>
+            </summary>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 mt-3 border-t border-obsidian-750">
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  Authorized Agreement Reference {isSandbox ? '(Optional)' : '*'}
+                </label>
+                <input
+                  type="text"
+                  required={!isSandbox}
+                  placeholder={isSandbox ? 'e.g. SANDBOX_INTERNAL_QA' : 'e.g. AGR-SWG-2026-Q4-01'}
+                  value={authorizedAgreementRef}
+                  onChange={(e) => setAuthorizedAgreementRef(e.target.value)}
+                  className="w-full rounded-xl border border-obsidian-600 bg-obsidian-800/80 px-4 py-2.5 text-sm font-mono text-emerald-400 placeholder-slate-500 focus:border-emerald-500 focus:outline-none transition"
+                />
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-              End Date (Optional)
-            </label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="w-full rounded-xl border border-obsidian-600 bg-obsidian-800/80 px-4 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none transition"
-            />
-          </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  Campaign Description & Internal Notes
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Optional operational objectives or partner notes..."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="w-full rounded-xl border border-obsidian-600 bg-obsidian-800/80 px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none transition"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  Start Date (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="w-full rounded-xl border border-obsidian-600 bg-obsidian-800/80 px-4 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none transition"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  End Date (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="w-full rounded-xl border border-obsidian-600 bg-obsidian-800/80 px-4 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none transition"
+                />
+              </div>
+            </div>
+          </details>
         </div>
 
         {/* Safety Disclaimer Banner */}

@@ -3,6 +3,7 @@ import { ShoppingMerchant } from '../models/ShoppingMerchant';
 import { CashbackClaim } from '../models/CashbackClaim';
 import { WalletLedgerEntry } from '../models/WalletLedgerEntry';
 import { pointsToUsd, pointsToPaise } from '@adpayon/shared';
+import { notifyShoppingPublished } from '../services/notifications/notificationEvents';
 import mongoose from 'mongoose';
 
 // User / Public: List active shopping merchants
@@ -198,6 +199,14 @@ export async function adminCreateMerchant(req: Request, res: Response): Promise<
     });
     await merchant.save();
 
+    if (merchant.isActive) {
+      await notifyShoppingPublished({
+        merchantId: merchant._id.toString(),
+        name: merchant.name,
+        cashbackTerms: merchant.cashbackTerms,
+      });
+    }
+
     res.status(201).json({ success: true, data: merchant });
   } catch (error: any) {
     res.status(500).json({ success: false, error: { message: error.message } });
@@ -225,6 +234,13 @@ export async function adminUpdateMerchant(req: Request, res: Response): Promise<
     if (isActive !== undefined) merchant.isActive = Boolean(isActive);
 
     await merchant.save();
+    if (merchant.isActive) {
+      await notifyShoppingPublished({
+        merchantId: merchant._id.toString(),
+        name: merchant.name,
+        cashbackTerms: merchant.cashbackTerms,
+      });
+    }
     res.json({ success: true, data: merchant });
   } catch (error: any) {
     res.status(500).json({ success: false, error: { message: error.message } });
@@ -292,7 +308,7 @@ export async function adminReviewCashbackClaim(req: Request, res: Response): Pro
   session.startTransaction();
 
   try {
-    const adminId = (req as any).admin?.id || (req as any).admin?._id;
+    const adminId = (req as any).user?._id || (req as any).admin?.id || (req as any).admin?._id;
     const { id } = req.params;
     const { decision, approvedPoints, rejectionReason, adminNotes } = req.body;
 

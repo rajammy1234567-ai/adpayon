@@ -1,10 +1,12 @@
 import { Response, Request } from 'express';
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { User, IUser, WalletLedgerEntry } from '../models';
+import { User, IUser, WalletLedgerEntry, RankPolicy } from '../models';
+import { evaluateAllRanks, RANK_TIERS, RankTierDefinition } from '@adpayon/shared';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { logger } from '../config/logger';
 import { MAX_REFERRAL_LEVELS, getOrCreateReferralPolicy } from '../services/referralService';
+import { buildPersonalReferralLink } from '../routes/referralLink.routes';
 
 /**
  * Masks Indian mobile numbers for downline privacy (e.g. +91 98****3210).
@@ -46,15 +48,7 @@ export async function getReferralSummary(
   }
 
   const userId = req.user._id;
-  const currentUser = await User.findById(userId);
-
-  if (!currentUser) {
-    res.status(404).json({
-      success: false,
-      error: { code: 'USER_NOT_FOUND', message: 'User record not found.' },
-    });
-    return;
-  }
+  const currentUser = req.user;
 
   // Consistent counting:
   // directCount: all registered direct referrals
@@ -76,9 +70,9 @@ export async function getReferralSummary(
 
   let sponsorData = null;
   if (currentUser.sponsorId) {
-    const sponsor = await User.findById(currentUser.sponsorId).select(
-      'name referralCode mobile'
-    );
+    const sponsor = await User.findById(currentUser.sponsorId)
+      .select('name referralCode mobile')
+      .lean();
     if (sponsor) {
       sponsorData = {
         name: sponsor.name,
@@ -89,7 +83,7 @@ export async function getReferralSummary(
   }
 
   const referralPointsTotal = referralPtsAgg[0]?.pts || 0;
-  const referralLink = `https://adpayon.com/join?ref=${currentUser.referralCode}`;
+  const referralLink = buildPersonalReferralLink(currentUser.referralCode);
 
   res.status(200).json({
     success: true,
@@ -265,8 +259,9 @@ export async function getTreeChildren(
 
   // 1. Multi-Tenant Authorization Check
   // Allowed IF: targetNode is the requester OR requester is in targetNode's ancestors
+  let targetAncestorsLength = requester.ancestors ? requester.ancestors.length : 0;
   if (!targetNodeId.equals(requesterId)) {
-    const targetNode = await User.findById(targetNodeId).select('ancestors');
+    const targetNode = await User.findById(targetNodeId).select('ancestors').lean();
     if (!targetNode) {
       res.status(404).json({
         success: false,
@@ -290,37 +285,82 @@ export async function getTreeChildren(
       });
       return;
     }
+    targetAncestorsLength = (targetNode.ancestors || []).length;
+  }
+
+  const requesterAncestorsLength = requester.ancestors ? requester.ancestors.length : 0;
+
+  // Enforce max depth server-side (prevent expanding beyond level 8)
+  const targetDepth = targetNodeId.equals(requesterId)
+    ? 0
+    : Math.max(0, targetAncestorsLength - requesterAncestorsLength);
+  if (targetDepth >= MAX_REFERRAL_LEVELS) {
+    res.status(200).json({
+      success: true,
+      data: {
+        nodeId: targetNodeId.toString(),
+        children: [],
+        pagination: { page: 1, limit: parsed.data.limit, total: 0, totalPages: 0 },
+      },
+    });
+    return;
   }
 
   // 2. Fetch children of targetNode with pagination
   const { page, limit } = parsed.data;
-  const [totalChildren, children] = await Promise.all([
+  const [totalChildren, children, rankPolicy] = await Promise.all([
     User.countDocuments({ sponsorId: targetNodeId }),
     User.find({ sponsorId: targetNodeId })
-      .select('name mobile referralCode status directReferralsCount ancestors createdAt')
+      .select('name mobile referralCode status directReferralsCount ancestors createdAt pointsBalance')
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .lean(),
+    RankPolicy.findOne({ key: 'global' }).lean(),
   ]);
 
-  const childIds = children.map((c) => c._id.toString());
-  const earningsAgg = await WalletLedgerEntry.aggregate([
-    {
-      $match: {
-        userId: new Types.ObjectId(requesterId),
-        entryType: 'REFERRAL_COMMISSION',
-        status: 'CONFIRMED',
-        'metadata.sourceUserId': { $in: childIds },
-      },
-    },
-    {
-      $group: {
-        _id: '$metadata.sourceUserId',
-        totalPaise: { $sum: '$amountPaise' },
-      },
-    },
-  ]);
+  const childObjectIds = children.map((c) => c._id as Types.ObjectId);
+  const childIds = childObjectIds.map((id) => id.toString());
+
+  // 3. Single batched aggregation for unique descendant team counts (zero N+1, cycle-safe via $addToSet)
+  const [earningsAgg, downlineAgg] =
+    childObjectIds.length > 0
+      ? await Promise.all([
+          WalletLedgerEntry.aggregate([
+            {
+              $match: {
+                userId: new Types.ObjectId(requesterId),
+                entryType: 'REFERRAL_COMMISSION',
+                status: 'CONFIRMED',
+                'metadata.sourceUserId': { $in: childIds },
+              },
+            },
+            {
+              $group: {
+                _id: '$metadata.sourceUserId',
+                totalPaise: { $sum: '$amountPaise' },
+              },
+            },
+          ]),
+          User.aggregate([
+            { $match: { ancestors: { $in: childObjectIds } } },
+            { $project: { _id: 1, ancestors: 1 } },
+            { $unwind: '$ancestors' },
+            { $match: { ancestors: { $in: childObjectIds } } },
+            {
+              $group: {
+                _id: '$ancestors',
+                uniqueMembers: { $addToSet: '$_id' },
+              },
+            },
+            {
+              $project: {
+                totalDownlineCount: { $size: '$uniqueMembers' },
+              },
+            },
+          ]),
+        ])
+      : [[], []];
 
   const earningsMap = new Map<string, number>();
   for (const e of earningsAgg) {
@@ -329,7 +369,21 @@ export async function getTreeChildren(
     }
   }
 
-  const requesterAncestorsLength = requester.ancestors ? requester.ancestors.length : 0;
+  const downlineCountMap = new Map<string, number>();
+  for (const d of downlineAgg) {
+    if (d._id) {
+      downlineCountMap.set(d._id.toString(), d.totalDownlineCount || 0);
+    }
+  }
+
+  const rawTiers =
+    rankPolicy?.tiers && rankPolicy.tiers.length > 0 ? rankPolicy.tiers : RANK_TIERS;
+  const tiers = rawTiers.map((t: any) => ({
+    ...t,
+    teamRankRequirements: t.teamRankRequirements || {},
+  })) as readonly RankTierDefinition[];
+  const rankApproved = rankPolicy?.policyStatus === 'APPROVED';
+  const incomeBasisApproved = Boolean(rankPolicy?.incomeBasisApproved);
 
   const mappedChildren = children.map((c) => {
     // Relative level from the requesting user's perspective
@@ -337,6 +391,22 @@ export async function getTreeChildren(
       ? c.ancestors.length - requesterAncestorsLength
       : 1;
     const paise = earningsMap.get(c._id.toString()) || 0;
+    const directCount = c.directReferralsCount || 0;
+    const totalDownlineCount = downlineCountMap.get(c._id.toString()) || 0;
+
+    // Evaluate rank using existing RankPolicy & evaluateAllRanks (never expose pointsBalance)
+    const rankEval = evaluateAllRanks(
+      {
+        directCount,
+        totalTeamCount: totalDownlineCount,
+        totalIncome: incomeBasisApproved ? ((c as any).pointsBalance ?? 0) : null,
+        incomeBasisApproved,
+        teamRankCounts: {},
+      },
+      tiers
+    );
+    const verifiedRank = rankApproved ? rankEval.highestQualifiedRank : null;
+    const rankLabel = verifiedRank || 'Unranked';
 
     return {
       id: c._id.toString(),
@@ -346,9 +416,11 @@ export async function getTreeChildren(
       level: relativeLevel,
       status: c.status,
       isActive: c.status === 'ACTIVE',
-      directReferralsCount: c.directReferralsCount || 0,
-      totalDownlineCount: 0,
-      hasChildren: (c.directReferralsCount || 0) > 0,
+      directReferralsCount: directCount,
+      totalDownlineCount,
+      rank: verifiedRank,
+      rankLabel,
+      hasChildren: directCount > 0 && relativeLevel < MAX_REFERRAL_LEVELS,
       joinedAt: c.createdAt,
       earningsPaise: paise,
       earningsRupees: `₹${(paise / 100).toFixed(2)}`,

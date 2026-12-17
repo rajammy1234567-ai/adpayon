@@ -204,7 +204,7 @@ export const AdminLogin: React.FC = () => {
                 <span>Wait {cooldownSeconds}s before retrying</span>
               ) : (
                 <>
-                  <span>Proceed to 2FA</span>
+                  <span>{isSandboxMode ? 'Sign In to Sandbox' : 'Proceed to 2FA'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}

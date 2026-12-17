@@ -28,6 +28,7 @@ export const ReferralManagement: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [users, setUsers] = useState<any[]>([]);
   const [selectedNetwork, setSelectedNetwork] = useState<any>(null);
+  const [expandedLevel, setExpandedLevel] = useState<number | null>(1);
 
   const [ledgerStatus, setLedgerStatus] = useState('ALL');
   const [ledger, setLedger] = useState<any[]>([]);
@@ -95,9 +96,11 @@ export const ReferralManagement: React.FC = () => {
   };
 
   const handleInspectUser = async (userId: string) => {
+    setError(null);
     try {
       const res = await api.getUserReferralNetwork(userId);
       setSelectedNetwork(res.data);
+      setExpandedLevel(1);
     } catch (err: any) {
       setError(err?.message || 'Failed to load user network');
     }
@@ -415,16 +418,54 @@ export const ReferralManagement: React.FC = () => {
                         ? `${selectedNetwork.sponsor.name} (${selectedNetwork.sponsor.referralCode})`
                         : 'None (Root)'}
                     </div>
+                    <div className="text-slate-400 mt-1">
+                      Directs: {selectedNetwork.user.directReferralsCount ?? 0} • Total Downline:{' '}
+                      {selectedNetwork.user.totalDownlineCount ??
+                        (selectedNetwork.levels || []).reduce((sum: number, l: any) => sum + (l.totalCount || 0), 0)}
+                    </div>
                   </div>
-                  <div className="space-y-1.5 max-h-72 overflow-y-auto">
-                    {(selectedNetwork.levels || []).map((lvl: any) => (
-                      <div key={lvl.level} className="flex items-center justify-between p-2 rounded-lg bg-obsidian-950 border border-obsidian-800">
-                        <span className="font-semibold text-white">Level {lvl.level}</span>
-                        <span className="text-slate-400">
-                          {lvl.totalCount} total ({lvl.activeCount} active)
-                        </span>
-                      </div>
-                    ))}
+                  <div className="space-y-1.5 max-h-96 overflow-y-auto">
+                    {(selectedNetwork.levels || []).map((lvl: any) => {
+                      const isExpanded = expandedLevel === lvl.level;
+                      const members = lvl.members || [];
+                      return (
+                        <div key={lvl.level} className="rounded-lg bg-obsidian-950 border border-obsidian-800 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedLevel(isExpanded ? null : lvl.level)}
+                            className="w-full flex items-center justify-between p-2.5 text-left hover:bg-obsidian-900/70 transition"
+                          >
+                            <span className="font-semibold text-white">Level {lvl.level}</span>
+                            <span className="text-slate-400">
+                              {lvl.totalCount} total ({lvl.activeCount} active) {isExpanded ? '▾' : '▸'}
+                            </span>
+                          </button>
+                          {isExpanded && (
+                            <div className="border-t border-obsidian-800 divide-y divide-obsidian-800/70">
+                              {members.length === 0 ? (
+                                <p className="p-2.5 text-[11px] text-slate-500">No members at Level {lvl.level}.</p>
+                              ) : (
+                                members.map((m: any) => (
+                                  <div key={m.id} className="p-2.5 flex items-center justify-between gap-2 text-[11px]">
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-white truncate">
+                                        {m.name} <span className="font-mono text-slate-400">({m.referralCode})</span>
+                                      </div>
+                                      <div className="text-slate-400">
+                                        {m.mobileMasked} • {m.rankLabel || 'Unranked'} • Direct: {m.directReferralsCount || 0} • Team: {m.totalDownlineCount || 0}
+                                      </div>
+                                    </div>
+                                    <span className={`px-1.5 py-0.5 rounded font-semibold ${m.status === 'ACTIVE' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}>
+                                      {m.status}
+                                    </span>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

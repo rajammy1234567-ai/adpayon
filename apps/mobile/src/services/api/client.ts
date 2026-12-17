@@ -135,7 +135,11 @@ export async function apiClient<T>(
     if (err.name === 'AbortError') {
       throw new ApiError(408, 'REQUEST_TIMEOUT', 'Network request timed out. Please check your connection.');
     }
-    throw new ApiError(0, 'NETWORK_ERROR', 'Unable to reach AdPayOn server. Please verify your connection.');
+    const detail = __DEV__ ? ` (${url}: ${err?.message || 'network failure'})` : '';
+    if (__DEV__) {
+      console.warn('[API NETWORK_ERROR]', { url, message: err?.message, name: err?.name });
+    }
+    throw new ApiError(0, 'NETWORK_ERROR', `Unable to reach AdPayOn server. Please verify your connection.${detail}`);
   } finally {
     clearTimeout(timeoutId);
   }

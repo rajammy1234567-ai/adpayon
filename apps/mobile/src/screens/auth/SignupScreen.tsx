@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -17,6 +17,10 @@ import { Input } from '../../components/ui/Input';
 import { THEME } from '../../constants/theme';
 import { RootStackParamList } from '../../navigation/types';
 import { registerApi, enrollClientDemoApi } from '../../services/api/auth.api';
+import {
+  clearPendingReferralAttribution,
+  getPendingReferralAttribution,
+} from '../../services/referralAttribution';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Signup'>;
 
@@ -30,6 +34,23 @@ export const SignupScreen: React.FC<Props> = ({ navigation }) => {
   const [sponsorName, setSponsorName] = useState(
     __DEV__ ? 'ADPAYON Dev Sponsor' : ''
   );
+  const [isAutoAttributed, setIsAutoAttributed] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    getPendingReferralAttribution()
+      .then((pending) => {
+        if (mounted && pending?.code) {
+          setSponsorCode(pending.code);
+          setSponsorName(`Invited via ${pending.source === 'PLAY_INSTALL_REFERRER' ? 'Play Store' : 'referral link'}`);
+          setIsAutoAttributed(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
   const [agreeTerms, setAgreeTerms] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [isDemoEnrolling, setIsDemoEnrolling] = useState(false);
@@ -41,7 +62,9 @@ export const SignupScreen: React.FC<Props> = ({ navigation }) => {
     try {
       const res = await enrollClientDemoApi();
       if (res.success && res.data) {
-        navigation.navigate('OTPVerify', {
+        await clearPendingReferralAttribution();
+
+      navigation.navigate('OTPVerify', {
           mobile: res.data.mobile,
           mode: 'SIGNUP',
           testOtp: res.data.testOtp,
@@ -101,6 +124,8 @@ export const SignupScreen: React.FC<Props> = ({ navigation }) => {
         acceptTerms: agreeTerms,
       });
 
+      await clearPendingReferralAttribution();
+
       navigation.navigate('OTPVerify', {
         mobile: mobile.trim(),
         mode: 'SIGNUP',
@@ -112,7 +137,16 @@ export const SignupScreen: React.FC<Props> = ({ navigation }) => {
       if (err.code === 'MOBILE_EXISTS') {
         setErrors({ mobile: 'An account with this mobile number already exists.' });
       } else if (err.code === 'INVALID_SPONSOR') {
-        setErrors({ sponsorCode: 'Sponsor referral code was not found. Please verify the code.' });
+        if (isAutoAttributed) {
+          await clearPendingReferralAttribution();
+          setIsAutoAttributed(false);
+          setSponsorName('');
+        }
+        setErrors({
+          sponsorCode: isAutoAttributed
+            ? 'The captured referral link is invalid or expired. You may clear it or enter another code.'
+            : 'Sponsor referral code was not found. Please verify the code.',
+        });
       } else if (
         err.code === 'OTP_COOLDOWN_ACTIVE' ||
         err.code === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
@@ -196,16 +230,21 @@ export const SignupScreen: React.FC<Props> = ({ navigation }) => {
               error={errors.password}
             />
 
-            {/* Sponsor ID with Real-Time Validation Preview */}
+            {/* Sponsor ID — auto-locked when captured from referral link, manual fallback otherwise */}
             <Input
               label={t('auth.sponsorId')}
               placeholder={t('auth.sponsorPlaceholder')}
               autoCapitalize="characters"
               value={sponsorCode}
-              onChangeText={handleSponsorChange}
+              editable={!isAutoAttributed}
+              onChangeText={isAutoAttributed ? undefined : handleSponsorChange}
               error={errors.sponsorCode}
               helperText={
-                sponsorName ? `✓ Sponsor: ${sponsorName}` : undefined
+                isAutoAttributed
+                  ? `✓ Automatically linked referral: ${sponsorCode} (${sponsorName})`
+                  : sponsorName
+                    ? `✓ Sponsor: ${sponsorName}`
+                    : undefined
               }
             />
 

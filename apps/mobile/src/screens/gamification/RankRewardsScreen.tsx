@@ -61,7 +61,7 @@ export const RankRewardsScreen: React.FC = () => {
         <Card variant="default" style={styles.targetCard}>
           <Text style={styles.targetTitle}>Next Milestone: Gold Leader 🥇</Text>
           <Text style={styles.targetSub}>
-            Requirements: 10 Directs • 100 Left • 100 Right (Reward: ₹2,000.00)
+            Requirements: 10 Directs • 100 Left • 100 Right (Reward in PTS)
           </Text>
 
           <View style={styles.progressRow}>

@@ -2,6 +2,15 @@ import { Request, Response } from 'express';
 import { VideoContent } from '../models/VideoContent';
 import { pointsToUsd } from '@adpayon/shared';
 
+function isSupportedVideoUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl.trim());
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function resolveYoutubeThumbnailUrl(videoUrl: string): string {
   if (!videoUrl || typeof videoUrl !== 'string') return '';
   try {
@@ -102,8 +111,11 @@ export async function adminCreateVideo(req: Request, res: Response): Promise<voi
       displayOrder,
     } = req.body;
 
-    if (!title || !videoUrl) {
-      res.status(400).json({ success: false, error: { message: 'Title and videoUrl are required' } });
+    if (!title || !videoUrl || !isSupportedVideoUrl(videoUrl)) {
+      res.status(400).json({
+        success: false,
+        error: { message: 'Title and a valid http(s) videoUrl are required' },
+      });
       return;
     }
 

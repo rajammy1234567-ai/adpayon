@@ -1,4 +1,5 @@
 import { useWalletStore } from './walletStore';
+import { unregisterDevicePushTokenOnLogout } from '../services/pushNotifications';
 import { create } from 'zustand';
 import { UserProfile } from '@adpayon/shared';
 import {
@@ -137,6 +138,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   logout: async () => {
     useWalletStore.getState().reset();
     try {
+      await unregisterDevicePushTokenOnLogout().catch(() => {});
       const refreshToken = await getRefreshToken();
       if (refreshToken) {
         await logoutApi(refreshToken).catch(() => {});

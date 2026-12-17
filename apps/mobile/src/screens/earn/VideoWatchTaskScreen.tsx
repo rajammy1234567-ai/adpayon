@@ -266,13 +266,11 @@ export const VideoWatchTaskScreen: React.FC = () => {
       // Commit attempt state BEFORE Linking.openURL so immediate background transition captures it
       applyServerState(d, 'IN_PROGRESS');
 
-      if (Platform.OS !== 'web') {
-        const canOpen = await Linking.canOpenURL(targetUrl).catch(() => false);
-        if (!canOpen) {
-          throw new Error('YouTube or browser could not open this video link.');
-        }
-      }
-      await Linking.openURL(targetUrl);
+      // On Android 11+ (API 30+), Linking.canOpenURL("https://...") can return false
+      // when package visibility <queries> is restricted (e.g. Expo Go). Attempt Linking.openURL directly.
+      await Linking.openURL(targetUrl).catch(() => {
+        throw new Error('Could not open video link. Please ensure YouTube or a web browser is installed.');
+      });
     } catch (err: any) {
       if (startedSid) {
         await apiClient(`/videos/${taskId}/session/cancel`, {

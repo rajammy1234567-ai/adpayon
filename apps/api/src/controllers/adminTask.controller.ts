@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import {
   appInstallConfigSchema,
   videoWatchConfigSchema,
@@ -12,8 +12,21 @@ import {
   pointsToPaise,
 } from '@adpayon/shared';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
-import { Campaign, Task, TaskCompletion, AdminAuditLog, WalletLedgerEntry } from '../models';
+import { Campaign, Sponsor, Task, TaskCompletion, AdminAuditLog, WalletLedgerEntry, AdvertiserAccount } from '../models';
+import { commitTaskSpend } from '../services/advertiser/budgetService';
+import {
+  createWithPublicIdRetry,
+  generateSponsorId,
+  generateTaskId,
+  isValidSponsorId,
+  isValidTaskId,
+} from '../utils/publicIds';
 import { env } from '../config/env';
+import {
+  notifyTaskPublished,
+  notifyTaskReviewDecision,
+  notifyWalletCredit,
+} from '../services/notifications/notificationEvents';
 
 // Validation Schemas & Helpers
 
@@ -230,6 +243,10 @@ const createCampaignSchema = z.object({
     z.string().trim().min(3, 'Agreement reference must contain at least 3 characters').max(100, 'Agreement reference cannot exceed 100 characters').optional()
   ),
   isSandbox: z.boolean().optional().default(false),
+  sponsorId: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().toUpperCase().refine(isValidSponsorId, 'Sponsor ID must match format SPN-XXXXXXXXXXXX').optional()
+  ),
   startDate: z.preprocess(emptyToUndefined, z.string().datetime('Start date must be a valid ISO datetime string').optional()),
   endDate: z.preprocess(emptyToUndefined, z.string().datetime('End date must be a valid ISO datetime string').optional()),
 });
@@ -400,7 +417,7 @@ export async function createCampaign(req: AuthenticatedRequest, res: Response): 
     return;
   }
 
-  const { name, advertiserName, description, advertiserBudgetPaise, authorizedAgreementRef, isSandbox, startDate, endDate } =
+  const { name, advertiserName, description, advertiserBudgetPaise, authorizedAgreementRef, isSandbox, sponsorId: requestedSponsorId, startDate, endDate } =
     parsed.data;
 
   const isSandboxEnv = env.NODE_ENV === 'sandbox' && env.MONGODB_DB_NAME === 'adpayon_sandbox';
@@ -449,7 +466,36 @@ export async function createCampaign(req: AuthenticatedRequest, res: Response): 
     ? (authorizedAgreementRef || 'SANDBOX_INTERNAL_QA')
     : authorizedAgreementRef!;
 
+  // Resolve or create canonical Sponsor identity (multiple campaigns can share one permanent sponsorId).
+  // Never infer advertiser identity from display name alone.
+  let sponsorDoc;
+  if (requestedSponsorId) {
+    sponsorDoc = await Sponsor.findOne({ sponsorId: requestedSponsorId });
+    if (!sponsorDoc) {
+      res.status(404).json({
+        success: false,
+        error: {
+          code: 'SPONSOR_NOT_FOUND',
+          message: `No existing Sponsor found with ID ${requestedSponsorId}`,
+        },
+      });
+      return;
+    }
+  } else {
+    const { result } = await createWithPublicIdRetry(() =>
+      Sponsor.create({
+        sponsorId: generateSponsorId(),
+        displayName: advertiserName,
+        status: 'ACTIVE',
+        createdBy: req.user!._id,
+      })
+    );
+    sponsorDoc = result;
+  }
+
   const campaign = await Campaign.create({
+    sponsorRef: sponsorDoc._id,
+    sponsorId: sponsorDoc.sponsorId,
     name,
     advertiserName,
     description,
@@ -470,6 +516,7 @@ export async function createCampaign(req: AuthenticatedRequest, res: Response): 
     targetEntity: 'Campaign',
     targetId: campaign._id.toString(),
     details: {
+      sponsorId: sponsorDoc.sponsorId,
       name,
       advertiserName,
       advertiserBudgetPaise: campaign.advertiserBudgetPaise,
@@ -484,6 +531,8 @@ export async function createCampaign(req: AuthenticatedRequest, res: Response): 
     data: {
       campaign: {
         id: campaign._id.toString(),
+        sponsorId: campaign.sponsorId,
+        sponsorRef: campaign.sponsorRef?.toString(),
         name: campaign.name,
         advertiserName: campaign.advertiserName,
         status: campaign.status,
@@ -507,9 +556,22 @@ export async function listCampaigns(req: AuthenticatedRequest, res: Response): P
   const limit = Math.min(50, Math.max(1, parseInt(req.query.limit as string, 10) || 10));
   const skip = (page - 1) * limit;
 
+  const filter: Record<string, unknown> = {};
+  if (typeof req.query.sponsorId === 'string' && req.query.sponsorId.trim() !== '') {
+    const normalizedSponsorId = req.query.sponsorId.trim().toUpperCase();
+    if (!isValidSponsorId(normalizedSponsorId)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_SPONSOR_ID', message: 'Sponsor ID must match format SPN-XXXXXXXXXXXX' },
+      });
+      return;
+    }
+    filter.sponsorId = normalizedSponsorId;
+  }
+
   const [campaigns, total] = await Promise.all([
-    Campaign.find().sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
-    Campaign.countDocuments(),
+    Campaign.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+    Campaign.countDocuments(filter),
   ]);
 
   res.status(200).json({
@@ -517,6 +579,8 @@ export async function listCampaigns(req: AuthenticatedRequest, res: Response): P
     data: {
       campaigns: campaigns.map((c) => ({
         id: c._id.toString(),
+        sponsorId: c.sponsorId || null,
+        sponsorRef: c.sponsorRef ? c.sponsorRef.toString() : null,
         name: c.name,
         advertiserName: c.advertiserName,
         description: c.description,
@@ -547,6 +611,18 @@ export async function updateCampaign(req: AuthenticatedRequest, res: Response): 
     res.status(400).json({
       success: false,
       error: { code: 'INVALID_ID', message: 'Invalid campaign ID format' },
+    });
+    return;
+  }
+
+  // Explicitly reject attempts to mutate immutable sponsorId / sponsorRef
+  if (req.body && (req.body.sponsorId !== undefined || req.body.sponsorRef !== undefined)) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'IMMUTABLE_FIELD',
+        message: 'sponsorId and sponsorRef are permanent and cannot be modified.',
+      },
     });
     return;
   }
@@ -758,21 +834,24 @@ export async function createTask(req: AuthenticatedRequest, res: Response): Prom
     taskPayload.youtubeLearningConfig.requiredDurationSeconds = duration;
   }
 
-  const task = await Task.create({
-    ...taskPayload,
-    description: resolvedDescription,
-    campaignId: campaign._id,
-    status: 'DRAFT', // Always created in DRAFT
-    completionsCount: 0,
-    createdBy: req.user!._id,
-  });
+  const { result: task } = await createWithPublicIdRetry(() =>
+    Task.create({
+      ...taskPayload,
+      taskCode: generateTaskId(),
+      description: resolvedDescription,
+      campaignId: campaign._id,
+      status: 'DRAFT', // Always created in DRAFT
+      completionsCount: 0,
+      createdBy: req.user!._id,
+    })
+  );
 
   await AdminAuditLog.create({
     adminId: req.user!._id,
     action: 'CREATE_TASK',
     targetEntity: 'Task',
     targetId: task._id.toString(),
-    details: { title: task.title, campaignId: campaign._id.toString(), rewardPoints: task.rewardPoints },
+    details: { taskCode: task.taskCode, title: task.title, campaignId: campaign._id.toString(), rewardPoints: task.rewardPoints },
     ipAddress: req.ip || '127.0.0.1',
   });
 
@@ -781,7 +860,9 @@ export async function createTask(req: AuthenticatedRequest, res: Response): Prom
     data: {
       task: {
         id: task._id.toString(),
+        taskCode: task.taskCode,
         campaignId: task.campaignId.toString(),
+        sponsorId: campaign.sponsorId || null,
         title: task.title,
         description: task.description,
         instructions: task.instructions,
@@ -825,10 +906,40 @@ export async function listTasks(req: AuthenticatedRequest, res: Response): Promi
   if (req.query.category) {
     filter.category = req.query.category;
   }
+  if (typeof req.query.taskCode === 'string' && req.query.taskCode.trim() !== '') {
+    const normalizedTaskCode = req.query.taskCode.trim().toUpperCase();
+    if (!isValidTaskId(normalizedTaskCode)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_TASK_CODE', message: 'Task ID must match format TSK-XXXXXXXXXXXX' },
+      });
+      return;
+    }
+    filter.taskCode = normalizedTaskCode;
+  }
+  if (typeof req.query.sponsorId === 'string' && req.query.sponsorId.trim() !== '') {
+    const normalizedSponsorId = req.query.sponsorId.trim().toUpperCase();
+    if (!isValidSponsorId(normalizedSponsorId)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_SPONSOR_ID', message: 'Sponsor ID must match format SPN-XXXXXXXXXXXX' },
+      });
+      return;
+    }
+    const matchingCampaigns = await Campaign.find({ sponsorId: normalizedSponsorId }).select('_id').lean();
+    if (matchingCampaigns.length === 0) {
+      res.status(200).json({
+        success: true,
+        data: { tasks: [], pagination: { page, limit, total: 0, totalPages: 0 } },
+      });
+      return;
+    }
+    filter.campaignId = { $in: matchingCampaigns.map((c) => c._id) };
+  }
 
   const [tasks, total] = await Promise.all([
     Task.find(filter)
-      .populate('campaignId', 'name advertiserName status isSandbox')
+      .populate('campaignId', 'name advertiserName sponsorId status isSandbox')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -845,10 +956,13 @@ export async function listTasks(req: AuthenticatedRequest, res: Response): Promi
         const isSandbox = isCampObj ? !!camp.isSandbox : false;
         return {
           id: t._id.toString(),
+          taskCode: t.taskCode || null,
+          sponsorId: isCampObj ? camp.sponsorId || null : null,
           campaignId: isCampObj ? camp._id.toString() : t.campaignId ? String(t.campaignId) : '',
           campaign: isCampObj
             ? {
                 id: camp._id.toString(),
+                sponsorId: camp.sponsorId || null,
                 name: camp.name,
                 advertiserName: camp.advertiserName,
                 status: camp.status,
@@ -890,6 +1004,16 @@ export async function listTasks(req: AuthenticatedRequest, res: Response): Promi
  * Updates task configuration.
  */
 export async function updateTask(req: AuthenticatedRequest, res: Response): Promise<void> {
+  if (req.body && req.body.taskCode !== undefined) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'IMMUTABLE_FIELD',
+        message: 'taskCode is permanent and cannot be modified.',
+      },
+    });
+    return;
+  }
   const { id } = req.params;
   if (!Types.ObjectId.isValid(id)) {
     res.status(400).json({
@@ -1209,12 +1333,41 @@ export async function publishTask(req: AuthenticatedRequest, res: Response): Pro
   task.status = 'PUBLISHED';
   await task.save();
 
+  // Optional task publication notification (idempotent per task ID; never blocks publication)
+  const notifyEnabled = Boolean(req.body?.notify === true);
+  const scheduledForRaw = req.body?.notificationScheduledFor;
+  const scheduledFor =
+    typeof scheduledForRaw === 'string' && !Number.isNaN(Date.parse(scheduledForRaw))
+      ? new Date(scheduledForRaw)
+      : undefined;
+  const notificationResult = await notifyTaskPublished(
+    {
+      _id: task._id,
+      publicTaskId: task.taskCode,
+      title: task.title,
+      taskType: task.category,
+      rewardPoints: task.rewardPoints,
+    },
+    {
+      enabled: notifyEnabled,
+      customTitle: typeof req.body?.notificationTitle === 'string' ? req.body.notificationTitle : undefined,
+      customBody: typeof req.body?.notificationBody === 'string' ? req.body.notificationBody : undefined,
+      scheduledFor,
+      adminUserId: req.user!._id,
+    }
+  );
+
   await AdminAuditLog.create({
     adminId: req.user!._id,
     action: 'PUBLISH_TASK',
     targetEntity: 'Task',
     targetId: task._id.toString(),
-    details: { campaignId: campaign._id.toString(), totalCap: task.totalCap },
+    details: {
+      campaignId: campaign._id.toString(),
+      totalCap: task.totalCap,
+      notificationQueued: notificationResult.created,
+      notificationCampaignId: notificationResult.campaignId || null,
+    },
     ipAddress: req.ip || '127.0.0.1',
   });
 
@@ -1228,6 +1381,7 @@ export async function publishTask(req: AuthenticatedRequest, res: Response): Pro
         completionsCount: task.completionsCount,
         totalCap: task.totalCap,
       },
+      notification: notificationResult,
     },
   });
 }
@@ -1382,6 +1536,13 @@ export async function reviewCompletion(req: AuthenticatedRequest, res: Response)
     completion.adminReviewNotes = parsed.data.adminReviewNotes;
     completion.reviewedBy = req.user!._id;
     await completion.save();
+    await notifyTaskReviewDecision({
+      completionId: completion._id,
+      userId: completion.userId,
+      taskId: completion.taskId,
+      status: 'REJECTED',
+      reason: completion.rejectionReason,
+    });
   } else if (parsed.data.status === 'VERIFIED') {
     if (previousStatus === 'VERIFIED') {
       res.status(200).json({
@@ -1408,40 +1569,150 @@ export async function reviewCompletion(req: AuthenticatedRequest, res: Response)
       return;
     }
 
-    completion.status = 'VERIFIED';
-    completion.adminReviewNotes = parsed.data.adminReviewNotes;
-    completion.rejectionReason = undefined;
-    completion.reviewedBy = req.user!._id;
-    await completion.save();
+    // Execute task approval, completion counter, customer reward ledger,
+    // advertiser budget spend commit, and campaign spent counter in ONE MongoDB transaction.
+    let duplicatePrevented = false;
+    let approvedLedgerDocId: string | null = null;
 
-    const existingLedger = await WalletLedgerEntry.findOne({
-      referenceEntity: 'TaskCompletion',
-      referenceId: completion._id,
-    });
-    if (!existingLedger) {
-      const task = await Task.findById(completion.taskId);
-      if (task) {
-        await Task.findByIdAndUpdate(task._id, { $inc: { completionsCount: 1 } });
-      }
-      await WalletLedgerEntry.create({
-        userId: completion.userId,
-        entryType: 'TASK_REWARD',
-        amountPaise: 0,
-        pointsEquivalent: completion.rewardPoints,
-        status: 'CONFIRMED',
-        balanceBeforePaise: 0,
-        balanceAfterPaise: 0,
-        referenceEntity: 'TaskCompletion',
-        referenceId: completion._id,
-        idempotencyKey: `admin-approval-${completion._id}`,
-        notes: `Admin approval reward for task "${task?.title || 'Task'}"`,
-        metadata: {
-          rewardPolicy: 'REDEEMABLE_V1',
-          currency: 'USD',
-          points: completion.rewardPoints,
-          usd: completion.rewardPoints * 0.001,
-          reviewedBy: req.user!._id.toString(),
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        duplicatePrevented = false;
+        approvedLedgerDocId = null;
+
+        const claimed = await TaskCompletion.findOneAndUpdate(
+          { _id: completion._id, status: { $nin: ['VERIFIED', 'REJECTED'] } },
+          {
+            $set: {
+              status: 'VERIFIED',
+              adminReviewNotes: parsed.data.adminReviewNotes,
+              reviewedBy: req.user!._id,
+            },
+            $unset: { rejectionReason: 1 },
+          },
+          { returnDocument: 'after', session }
+        );
+        if (!claimed) {
+          duplicatePrevented = true;
+          return;
+        }
+
+        const existingLedger = await WalletLedgerEntry.findOne({
+          referenceEntity: 'TaskCompletion',
+          referenceId: completion._id,
+        }).session(session);
+        if (existingLedger) {
+          return;
+        }
+
+        const task = await Task.findById(completion.taskId).session(session);
+        if (task) {
+          await Task.findByIdAndUpdate(
+            task._id,
+            { $inc: { completionsCount: 1 } },
+            { session }
+          );
+        }
+
+        const [ledgerDoc] = await WalletLedgerEntry.create(
+          [
+            {
+              userId: completion.userId,
+              entryType: 'TASK_REWARD',
+              amountPaise: 0,
+              pointsEquivalent: completion.rewardPoints,
+              status: 'CONFIRMED',
+              balanceBeforePaise: 0,
+              balanceAfterPaise: 0,
+              referenceEntity: 'TaskCompletion',
+              referenceId: completion._id,
+              idempotencyKey: `admin-approval-${completion._id}`,
+              notes: `Admin approval reward for task "${task?.title || 'Task'}"`,
+              metadata: {
+                rewardPolicy: 'REDEEMABLE_V1',
+                currency: 'USD',
+                points: completion.rewardPoints,
+                usd: completion.rewardPoints * 0.001,
+                reviewedBy: req.user!._id.toString(),
+              },
+            },
+          ],
+          { session }
+        );
+        approvedLedgerDocId = ledgerDoc._id.toString();
+
+        // Settle advertiser reserved budget atomically inside the SAME transaction
+        if (task?.campaignId) {
+          const camp = await Campaign.findById(task.campaignId)
+            .select('_id sponsorRef')
+            .session(session)
+            .lean();
+          if (camp?.sponsorRef) {
+            const advertiser = await AdvertiserAccount.findOne({
+              sponsorRef: camp.sponsorRef,
+              status: 'ACTIVE',
+            })
+              .select('_id reservedBudgetPaise')
+              .session(session)
+              .lean();
+            const spendPaise = completion.rewardPoints; // 1 coin = 1 paise (1,000 coins = ₹10.00)
+            if (advertiser && advertiser.reservedBudgetPaise >= spendPaise && spendPaise > 0) {
+              const spendRes = await commitTaskSpend({
+                advertiserId: advertiser._id,
+                campaignId: camp._id,
+                taskId: task._id,
+                taskCompletionId: completion._id,
+                amountPaise: spendPaise,
+                idempotencyKey: `task-spend:${completion._id.toString()}`,
+                reason: `Task completion approved (${task.taskCode || task._id.toString()})`,
+                actorId: req.user!._id,
+                session,
+              });
+              if (!spendRes.duplicate) {
+                await Campaign.updateOne(
+                  { _id: camp._id },
+                  { $inc: { spentBudgetPaise: spendPaise } },
+                  { session }
+                );
+              }
+            }
+          }
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (duplicatePrevented) {
+      res.status(200).json({
+        success: true,
+        data: {
+          completion: {
+            id: completion._id.toString(),
+            status: 'VERIFIED',
+            adminReviewNotes: completion.adminReviewNotes,
+            reviewedBy: completion.reviewedBy?.toString(),
+            duplicatePrevented: true,
+          },
         },
+      });
+      return;
+    }
+
+    // Notifications fire ONLY after the MongoDB transaction has committed
+    if (approvedLedgerDocId) {
+      await notifyTaskReviewDecision({
+        completionId: completion._id,
+        userId: completion.userId,
+        taskId: completion.taskId,
+        status: 'VERIFIED',
+        rewardPoints: completion.rewardPoints,
+      });
+      await notifyWalletCredit({
+        ledgerEntryId: approvedLedgerDocId,
+        userId: completion.userId,
+        points: completion.rewardPoints,
+        entryType: 'TASK_REWARD',
       });
     }
   }
@@ -1578,6 +1849,8 @@ export async function getCampaignDetails(req: AuthenticatedRequest, res: Respons
     data: {
       campaign: {
         id: campaign._id.toString(),
+        sponsorId: campaign.sponsorId || null,
+        sponsorRef: campaign.sponsorRef ? campaign.sponsorRef.toString() : null,
         name: campaign.name,
         advertiserName: campaign.advertiserName,
         description: campaign.description,
@@ -1643,15 +1916,21 @@ export async function revealCampaignSecret(req: AuthenticatedRequest, res: Respo
  */
 export async function getTaskDetails(req: AuthenticatedRequest, res: Response): Promise<void> {
   const { id } = req.params;
-  if (!Types.ObjectId.isValid(id)) {
+  let task;
+  if (Types.ObjectId.isValid(id)) {
+    task = await Task.findById(id).populate('campaignId', 'name advertiserName sponsorId status isSandbox');
+  } else if (isValidTaskId(id)) {
+    task = await Task.findOne({ taskCode: id.trim().toUpperCase() }).populate(
+      'campaignId',
+      'name advertiserName sponsorId status isSandbox'
+    );
+  } else {
     res.status(400).json({
       success: false,
       error: { code: 'INVALID_ID', message: 'Invalid task ID format' },
     });
     return;
   }
-
-  const task = await Task.findById(id).populate('campaignId', 'name advertiserName status isSandbox');
   if (!task) {
     res.status(404).json({
       success: false,
@@ -1669,6 +1948,8 @@ export async function getTaskDetails(req: AuthenticatedRequest, res: Response): 
     data: {
       task: {
         id: task._id.toString(),
+        taskCode: task.taskCode || null,
+        sponsorId: isCampObj ? camp.sponsorId || null : null,
         campaign: task.campaignId,
         campaignId: isCampObj ? camp._id.toString() : task.campaignId.toString(),
         isSandbox,

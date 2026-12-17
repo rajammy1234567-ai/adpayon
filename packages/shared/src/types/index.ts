@@ -214,6 +214,8 @@ export interface ReferralTreeNode {
   isActive: boolean;
   directReferralsCount: number;
   totalDownlineCount: number;
+  rank?: string | null;
+  rankLabel?: string;
   joinedAt: string;
   hasChildren: boolean;
   children?: ReferralTreeNode[];

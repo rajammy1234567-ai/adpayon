@@ -1,16 +1,45 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { Bell } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
 import { useWalletStore } from '../../store/walletStore';
+import { fetchUnreadCountApi } from '../../services/api/notifications.api';
 import { THEME } from '../../constants/theme';
 
 export const HomeTopHeader: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { user } = useAuthStore();
+  const { user, isAuthenticated } = useAuthStore();
   const { availablePoints } = useWalletStore();
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!isAuthenticated) {
+        setUnreadCount(0);
+        return;
+      }
+      let active = true;
+      fetchUnreadCountApi()
+        .then((count) => {
+          if (active) setUnreadCount(count);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }, [isAuthenticated])
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const timer = setInterval(() => {
+      fetchUnreadCountApi().then(setUnreadCount).catch(() => {});
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [isAuthenticated]);
 
   const userName = user?.name ? user.name.split(' ')[0] : 'Champion';
   const initial = (user?.name || 'K').trim().charAt(0).toUpperCase();
@@ -38,6 +67,23 @@ export const HomeTopHeader: React.FC = () => {
             <Text style={styles.coinIconText}>A</Text>
           </View>
           <Text style={styles.coinAmount}>{availablePoints.toLocaleString()}</Text>
+        </TouchableOpacity>
+
+        {/* Notifications Bell with Live Backend Unread Badge */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => navigation.navigate('Notifications')}
+          accessibilityLabel="Notifications"
+          style={styles.bellButton}
+        >
+          <Bell size={18} color="#4C1D95" />
+          {unreadCount > 0 ? (
+            <View style={styles.bellBadge}>
+              <Text style={styles.bellBadgeText}>
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
 
         {/* User Avatar Shortcut to My Account */}
@@ -144,6 +190,35 @@ const styles = StyleSheet.create({
   avatarText: {
     color: '#FFFFFF',
     fontSize: 16,
+    fontWeight: '800',
+  },
+  bellButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  bellBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
     fontWeight: '800',
   },
 });

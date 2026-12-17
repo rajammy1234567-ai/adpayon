@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { Linking } from 'react-native';
 import { DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { THEME } from '../constants/theme';
@@ -42,9 +43,20 @@ import { ArticleReadTaskScreen } from '../screens/earn/ArticleReadTaskScreen';
 import { AppInstallTaskScreen } from '../screens/earn/AppInstallTaskScreen';
 import { OfferDetailsScreen } from '../screens/offers/OfferDetailsScreen';
 import { CampaignDetailScreen } from '../screens/offers/CampaignDetailScreen';
+import { NotificationsScreen } from '../screens/notifications/NotificationsScreen';
 import { AppTabs } from './AppTabs';
 import { RootStackParamList } from './types';
 import { useAuthStore } from '../store/authStore';
+import {
+  captureInitialReferralAttribution,
+  captureReferralFromUrl,
+} from '../services/referralAttribution';
+import {
+  configureNotificationRuntime,
+  navigateFromNotificationPayload,
+  registerDeviceForPushNotifications,
+  subscribeToNotificationResponses,
+} from '../services/pushNotifications';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 export const navigationRef = createNavigationContainerRef<RootStackParamList>();
@@ -68,6 +80,30 @@ const AppNavTheme = {
 
 export const RootNavigator: React.FC = () => {
   const { isAuthenticated, isInitialized, user } = useAuthStore();
+
+  useEffect(() => {
+    captureInitialReferralAttribution().catch(() => {});
+    configureNotificationRuntime().catch(() => {});
+    const sub = Linking.addEventListener('url', (event: { url: string }) => {
+      if (event?.url) {
+        captureReferralFromUrl(event.url, 'DEEP_LINK').catch(() => {});
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    registerDeviceForPushNotifications().catch(() => {});
+    const unsubscribe = subscribeToNotificationResponses((deepLink) => {
+      navigateFromNotificationPayload(navigationRef, deepLink);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [isAuthenticated]);
 
   return (
     <NavigationContainer ref={navigationRef} theme={AppNavTheme}>
@@ -135,6 +171,7 @@ export const RootNavigator: React.FC = () => {
             <Stack.Screen name="YouTubeLearningTask" component={YouTubeLearningTaskScreen} />
             <Stack.Screen name="ArticleReadTask" component={ArticleReadTaskScreen} />
             <Stack.Screen name="AppInstallTask" component={AppInstallTaskScreen} />
+            <Stack.Screen name="Notifications" component={NotificationsScreen} />
           </Stack.Group>
         )}
       </Stack.Navigator>

@@ -20,6 +20,7 @@ import {
   resolveAndValidateSponsorForRegistration,
   assignSponsorAtomically,
 } from '../services/referralService';
+import { notifyReferralJoined } from '../services/notifications/notificationEvents';
 
 /**
  * Normalizes any valid Indian phone number into E.164 format (+919876543210).
@@ -499,6 +500,11 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
       // First-time activation: safely increment sponsor direct count
       if (user.sponsorId) {
         await User.findByIdAndUpdate(user.sponsorId, { $inc: { directReferralsCount: 1 } });
+        await notifyReferralJoined({
+          sponsorUserId: user.sponsorId,
+          newUserId: user._id,
+          newUserName: user.name,
+        });
       }
     } else {
       // Check if user is already ACTIVE (idempotent retry guard prevents double counting)

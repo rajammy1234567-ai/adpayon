@@ -50,6 +50,9 @@ interface TreeNodeState {
   mobileMasked: string;
   isActive: boolean;
   directReferralsCount: number;
+  totalDownlineCount: number;
+  rank?: string | null;
+  rankLabel?: string;
   hasChildren: boolean;
   depth: number;
   expanded?: boolean;
@@ -114,6 +117,9 @@ export const MyTeamScreen: React.FC = () => {
         mobileMasked: c.mobileMasked,
         isActive: Boolean(c.isActive),
         directReferralsCount: c.directReferralsCount || 0,
+        totalDownlineCount: c.totalDownlineCount || 0,
+        rank: c.rank ?? null,
+        rankLabel: c.rankLabel || 'Unranked',
         hasChildren: Boolean(c.hasChildren),
         depth: 1,
         expanded: false,
@@ -163,6 +169,22 @@ export const MyTeamScreen: React.FC = () => {
     await Share.share({ message: msg }).catch(() => {});
   };
 
+  const handleTelegramShare = async () => {
+    if (!referralCode) return;
+    const msg = `ADPAYON par join karein aur verified tasks se Points earn karein! Mera referral code: ${referralCode}`;
+    const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent(msg)}`;
+    try {
+      const canOpen = await Linking.canOpenURL(tgUrl);
+      if (canOpen) {
+        await Linking.openURL(tgUrl);
+        return;
+      }
+    } catch {
+      // Fallback to native Share sheet
+    }
+    await Share.share({ message: `${msg}\nLink: ${referralLink}` }).catch(() => {});
+  };
+
   const toggleTreeNode = async (targetId: string) => {
     const updateTree = async (nodes: TreeNodeState[]): Promise<TreeNodeState[]> => {
       const next: TreeNodeState[] = [];
@@ -182,6 +204,9 @@ export const MyTeamScreen: React.FC = () => {
                 mobileMasked: c.mobileMasked,
                 isActive: Boolean(c.isActive),
                 directReferralsCount: c.directReferralsCount || 0,
+                totalDownlineCount: c.totalDownlineCount || 0,
+                rank: c.rank ?? null,
+                rankLabel: c.rankLabel || 'Unranked',
                 hasChildren: Boolean(c.hasChildren),
                 depth: n.depth + 1,
                 expanded: false,
@@ -226,10 +251,13 @@ export const MyTeamScreen: React.FC = () => {
             ) : (
               <View style={styles.treeLeafDot} />
             )}
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={styles.memberName}>{node.name}</Text>
               <Text style={styles.memberMeta}>
                 L{node.depth} • {node.referralCode} • {node.mobileMasked}
+              </Text>
+              <Text style={styles.memberMeta}>
+                {node.rankLabel || 'Unranked'} • Direct: {node.directReferralsCount} • Team: {node.totalDownlineCount}
               </Text>
             </View>
           </View>
@@ -383,7 +411,15 @@ export const MyTeamScreen: React.FC = () => {
                 style={styles.whatsappBtn}
               >
                 <Share2 size={15} color="#FFFFFF" />
-                <Text style={styles.whatsappBtnText}>WhatsApp Share</Text>
+                <Text style={styles.whatsappBtnText}>WhatsApp</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={handleTelegramShare}
+                style={[styles.whatsappBtn, { backgroundColor: '#0284C7' }]}
+              >
+                <Share2 size={15} color="#FFFFFF" />
+                <Text style={styles.whatsappBtnText}>Telegram</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 activeOpacity={0.88}

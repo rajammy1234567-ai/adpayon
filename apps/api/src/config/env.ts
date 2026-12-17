@@ -59,6 +59,11 @@ const envSchema = z
       .refine((val) => val > 0 && val < 65536, 'PORT must be between 1 and 65535'),
     HOST: z.string().default('127.0.0.1'),
     PUBLIC_OFFER_ORIGIN: z.string().url().refine(v => /^https?:\/\//i.test(v) && !new URL(v).username && !new URL(v).password).optional(),
+    PUBLIC_REFERRAL_BASE_URL: z.string().url().refine(v => /^https?:\/\//i.test(v) && !new URL(v).username && !new URL(v).password).optional(),
+    ANDROID_PACKAGE_NAME: z.string().default('com.adpayon.app'),
+    PLAY_STORE_URL: z.string().url().refine(v => /^https:\/\//i.test(v)).optional(),
+    APPROVED_APK_DOWNLOAD_URL: z.string().url().refine(v => /^https:\/\//i.test(v)).optional(),
+    ANDROID_ASSETLINKS_SHA256: z.string().optional(),
     CORS_ORIGIN: z.string().default('*'),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
     MONGODB_URI: z
@@ -113,6 +118,22 @@ const envSchema = z
       .transform((val) => val === 'true' || val === '1'),
     TERMINAL_OTP_ALLOWLIST_MOBILES: z.string().optional(),
     OFFER18_ACCOUNT_TYPE: z.enum(['AFFILIATE', 'NETWORK']).default('NETWORK'),
+    PUSH_PROVIDER: z.enum(['disabled', 'mock', 'expo_fcm']).default('disabled'),
+    EXPO_PUSH_ENABLED: z
+      .string()
+      .default('false')
+      .transform((val) => val === 'true' || val === '1'),
+    EXPO_ACCESS_TOKEN: z.string().optional(),
+    NOTIFICATION_WORKER_ENABLED: z
+      .string()
+      .default('true')
+      .transform((val) => val === 'true' || val === '1'),
+    NOTIFICATION_WORKER_INTERVAL_MS: z.coerce.number().int().min(5000).max(300000).default(15000),
+    RECHARGE_PROVIDER: z.enum(['disabled', 'mock']).default('disabled'),
+    RECHARGE_ENABLED: z
+      .string()
+      .default('false')
+      .transform((val) => val === 'true' || val === '1'),
     OFFER18_API_URL: z.string().url().default('https://api.offer18.com/api/m/offers'),
     OFFER18_AFFILIATE_ID: z.string().optional(),
     OFFER18_API_KEY: z.string().optional(),
