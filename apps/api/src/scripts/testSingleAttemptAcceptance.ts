@@ -10,7 +10,7 @@ import { VerificationEvidence } from '../models/VerificationEvidence';
 import { generateAccessToken } from '../services/tokenService';
 
 const API_BASE = process.env.API_BASE_URL || 'http://127.0.0.1:5001';
-const MONGODB_URI = process.env.MONGODB_URI;
+const MONGODB_URI = process.env.MONGODB_URI ?? '';
 if (!MONGODB_URI) {
   throw new Error('MONGODB_URI environment variable is required.');
 }
