@@ -881,8 +881,20 @@ export async function startGameZone(req: Request, res: Response): Promise<void> 
     }
 
     const { gameId } = req.body || {};
-    const validGames = ['BUBBLE', '2048', 'MEMORY', 'WORD'];
-    const normalizedGameId = validGames.includes(gameId) ? gameId : 'BUBBLE';
+    const validGames = [
+      'QUIZ_CHALLENGE',
+      'MEMORY',
+      '2048',
+      'TIC_TAC_TOE',
+      'MATH_CHALLENGE',
+      'WORD',
+      'SNAKE',
+      'REACTION_TEST',
+      'SLIDING_PUZZLE',
+      'COLOR_MATCH',
+      'BUBBLE',
+    ];
+    const normalizedGameId = validGames.includes(gameId) ? gameId : 'QUIZ_CHALLENGE';
 
     const todayStr = getTodayString();
     const config = await getOrInitConfig('GAME_ZONE');

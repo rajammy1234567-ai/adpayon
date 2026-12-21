@@ -6,10 +6,34 @@ import { pointsToUsd, pointsToPaise } from '@adpayon/shared';
 import { notifyShoppingPublished } from '../services/notifications/notificationEvents';
 import mongoose from 'mongoose';
 
-// User / Public: List active shopping merchants
+// User / Public: List active shopping merchants (supports search, category filter, pagination)
 export async function getActiveMerchants(req: Request, res: Response): Promise<void> {
   try {
-    const merchants = await ShoppingMerchant.find({ isActive: true }).sort({ displayOrder: 1, createdAt: -1 });
+    const q = (req.query || {}) as Record<string, unknown>;
+    const search = typeof q.search === 'string' ? q.search.trim() : '';
+    const category = typeof q.category === 'string' ? q.category.trim() : '';
+    const page = Math.max(1, parseInt(String(q.page || '1'), 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(String(q.limit || '50'), 10) || 50));
+
+    const filter: Record<string, unknown> = { isActive: true };
+    if (category && category !== 'ALL') {
+      filter.category = category;
+    }
+    if (search) {
+      const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ name: rx }, { description: rx }, { cashbackTerms: rx }, { category: rx }];
+    }
+
+    const [merchants, total, rawCategories] = await Promise.all([
+      ShoppingMerchant.find(filter)
+        .sort({ displayOrder: 1, createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      ShoppingMerchant.countDocuments(filter),
+      ShoppingMerchant.distinct('category', { isActive: true }),
+    ]);
+
     res.json({
       success: true,
       data: merchants.map((m) => ({
@@ -19,11 +43,15 @@ export async function getActiveMerchants(req: Request, res: Response): Promise<v
         description: m.description,
         destinationUrl: m.destinationUrl,
         cashbackTerms: m.cashbackTerms,
+        category: m.category || 'General',
+        priceDisplay: m.priceDisplay || undefined,
         featuredBadge: m.featuredBadge,
         displayOrder: m.displayOrder,
         isActive: m.isActive,
         createdAt: m.createdAt.toISOString(),
       })),
+      categories: ['ALL', ...rawCategories.filter(Boolean).sort()],
+      pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
     });
   } catch (error: any) {
     res.status(500).json({ success: false, error: { message: error.message } });
@@ -178,7 +206,7 @@ export async function adminListMerchants(req: Request, res: Response): Promise<v
 // Admin: Create merchant
 export async function adminCreateMerchant(req: Request, res: Response): Promise<void> {
   try {
-    const { name, logoUrl, description, destinationUrl, cashbackTerms, featuredBadge, displayOrder, isActive } = req.body;
+    const { name, logoUrl, description, destinationUrl, cashbackTerms, category, priceDisplay, featuredBadge, displayOrder, isActive } = req.body;
     if (!name || !logoUrl || !destinationUrl || !cashbackTerms) {
       res.status(400).json({
         success: false,
@@ -193,6 +221,8 @@ export async function adminCreateMerchant(req: Request, res: Response): Promise<
       description: description || '',
       destinationUrl,
       cashbackTerms,
+      category: category || 'General',
+      priceDisplay: priceDisplay || undefined,
       featuredBadge: featuredBadge || undefined,
       displayOrder: Number(displayOrder) || 0,
       isActive: isActive !== undefined ? Boolean(isActive) : true,
@@ -223,12 +253,14 @@ export async function adminUpdateMerchant(req: Request, res: Response): Promise<
       return;
     }
 
-    const { name, logoUrl, description, destinationUrl, cashbackTerms, featuredBadge, displayOrder, isActive } = req.body;
+    const { name, logoUrl, description, destinationUrl, cashbackTerms, category, priceDisplay, featuredBadge, displayOrder, isActive } = req.body;
     if (name !== undefined) merchant.name = name;
     if (logoUrl !== undefined) merchant.logoUrl = logoUrl;
     if (description !== undefined) merchant.description = description;
     if (destinationUrl !== undefined) merchant.destinationUrl = destinationUrl;
     if (cashbackTerms !== undefined) merchant.cashbackTerms = cashbackTerms;
+    if (category !== undefined) merchant.category = category;
+    if (priceDisplay !== undefined) merchant.priceDisplay = priceDisplay;
     if (featuredBadge !== undefined) merchant.featuredBadge = featuredBadge;
     if (displayOrder !== undefined) merchant.displayOrder = Number(displayOrder);
     if (isActive !== undefined) merchant.isActive = Boolean(isActive);

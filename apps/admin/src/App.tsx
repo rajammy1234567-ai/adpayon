@@ -28,6 +28,7 @@ import { NotificationsManagement } from './pages/NotificationsManagement';
 import { AdvertiserManagement } from './pages/AdvertiserManagement';
 import { AdvertiserPortal } from './pages/AdvertiserPortal';
 import { RechargeManagement } from './pages/RechargeManagement';
+import { MeetingsManagement } from './pages/MeetingsManagement';
 import { Loader2 } from 'lucide-react';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -84,6 +85,7 @@ export const App: React.FC = () => {
             <Route path="play-earn" element={<PlayEarnManagement />} />
             <Route path="cashback" element={<CashbackManagement />} />
             <Route path="videos" element={<VideosManagement />} />
+            <Route path="meetings" element={<MeetingsManagement />} />
             <Route path="referrals" element={<ReferralManagement />} />
             <Route path="ads" element={<AdManagement />} />
             <Route path="notifications" element={<NotificationsManagement />} />

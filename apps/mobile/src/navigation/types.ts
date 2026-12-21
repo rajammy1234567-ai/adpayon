@@ -54,6 +54,7 @@ export type RootStackParamList = {
   NewsTasks: undefined;
   MobileRecharge: undefined;
   ShoppingCashback: undefined;
+  LiveMeetings: undefined;
   VideoWatchTask: { taskId: string; assignmentId?: string };
   YouTubeLearningTask: { taskId: string; assignmentId?: string };
   ArticleReadTask: { taskId: string; assignmentId?: string };

@@ -21,6 +21,7 @@ import {
   Users,
   ShoppingBag,
   Smartphone,
+  Video,
   ChevronRight,
   ArrowLeft,
 } from 'lucide-react-native';
@@ -156,6 +157,16 @@ export const EarnHubScreen: React.FC = () => {
       iconColor: '#16A34A',
       Icon: Smartphone,
       onPress: (nav) => nav.navigate('MobileRecharge'),
+    },
+    {
+      id: 'meetings',
+      title: 'Live Meetings & Training',
+      actionText: 'ट्रेनिंग जुड़ें',
+      description: 'Join scheduled Google Meet & Zoom sessions',
+      bgColor: '#F3E8FF',
+      iconColor: '#7C3AED',
+      Icon: Video,
+      onPress: (nav) => nav.navigate('LiveMeetings'),
     },
   ];
 

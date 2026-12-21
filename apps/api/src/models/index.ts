@@ -39,3 +39,4 @@ export * from './PushDeliveryReceipt';
 export * from './AdvertiserAccount';
 export * from './AdvertiserBudgetLedger';
 export * from './RechargeTransaction';
+export * from './LiveMeeting';

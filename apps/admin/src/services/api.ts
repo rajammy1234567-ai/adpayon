@@ -947,6 +947,75 @@ class ApiClient {
       body: JSON.stringify(payload),
     });
   }
+
+  // --- Live Meetings & Training ---
+  public async listAdminMeetings(status?: string) {
+    const qs = status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request<{ success: boolean; data: { meetings: any[] } }>(`/admin/meetings${qs}`);
+  }
+  public async searchMeetingAudienceUsers(q: string) {
+    return this.request<{ success: boolean; data: { users: { id: string; name: string; mobile: string }[] } }>(
+      `/admin/meetings/audience-users?q=${encodeURIComponent(q)}`
+    );
+  }
+  public async createAdminMeeting(payload: {
+    title: string;
+    description: string;
+    platform: 'GOOGLE_MEET' | 'ZOOM';
+    meetingUrl: string;
+    scheduledAt: string;
+    durationMinutes: number;
+    audienceType: 'ALL_USERS' | 'SELECTED_USERS';
+    targetUserIds?: string[];
+    publishImmediately?: boolean;
+    sendAnnouncement?: boolean;
+  }) {
+    return this.request<{ success: boolean; data: { meeting: any; announcementCreated: boolean } }>(
+      '/admin/meetings',
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+  }
+  public async updateAdminMeeting(
+    id: string,
+    payload: Partial<{
+      title: string;
+      description: string;
+      platform: 'GOOGLE_MEET' | 'ZOOM';
+      meetingUrl: string;
+      scheduledAt: string;
+      durationMinutes: number;
+      audienceType: 'ALL_USERS' | 'SELECTED_USERS';
+      targetUserIds: string[];
+      isPublished: boolean;
+    }>
+  ) {
+    return this.request<{ success: boolean; data: { meeting: any } }>(`/admin/meetings/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async publishAdminMeeting(id: string) {
+    return this.request<{ success: boolean; data: { meeting: any } }>(`/admin/meetings/${id}/publish`, {
+      method: 'POST',
+    });
+  }
+  public async cancelAdminMeeting(id: string, reason?: string) {
+    return this.request<{ success: boolean; data: { meeting: any } }>(`/admin/meetings/${id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason || '' }),
+    });
+  }
+  public async completeAdminMeeting(id: string) {
+    return this.request<{ success: boolean; data: { meeting: any } }>(`/admin/meetings/${id}/complete`, {
+      method: 'POST',
+    });
+  }
+  public async announceAdminMeeting(id: string) {
+    return this.request<{ success: boolean; data: { announced: boolean; campaignId?: string } }>(
+      `/admin/meetings/${id}/announce`,
+      { method: 'POST' }
+    );
+  }
 }
 
 export const api = new ApiClient();

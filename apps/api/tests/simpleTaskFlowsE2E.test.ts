@@ -45,21 +45,18 @@ describe('Simple Task Flows End-to-End Verification (Sandbox)', () => {
       });
     });
 
-    // 3. Find active sandbox campaign
-    let campaign = await Campaign.findOne({ isSandbox: true, status: 'ACTIVE' });
-    if (!campaign) {
-      campaign = await Campaign.create({
-        name: '[SANDBOX] Simple Task Flow QA',
-        advertiserName: 'ADPAYON Internal QA',
-        advertiserBudgetPaise: 1000000,
-        spentBudgetPaise: 0,
-        authorizedAgreementRef: 'AGR-SANDBOX-01',
-        webhookSecret: 'sandbox_secret_key_123',
-        createdBy: new Types.ObjectId(),
-        isSandbox: true,
-        status: 'ACTIVE',
-      });
-    }
+    // 3. Create disposable non-sandbox test campaign in adpayon_test
+    const campaign = await Campaign.create({
+      name: `[TEST] Simple Task Flow QA ${Date.now()}`,
+      advertiserName: 'ADPAYON Internal QA',
+      advertiserBudgetPaise: 1000000,
+      spentBudgetPaise: 0,
+      authorizedAgreementRef: 'AGR-TEST-01',
+      webhookSecret: 'test_secret_key_123',
+      createdBy: new Types.ObjectId(),
+      isSandbox: false,
+      status: 'ACTIVE',
+    });
     campaignId = campaign._id.toString();
 
     // 4. Create Disposable Earner User
@@ -114,6 +111,9 @@ describe('Simple Task Flows End-to-End Verification (Sandbox)', () => {
       await VideoPlaybackSession.deleteMany({ taskId: { $in: objIds } });
       await VerificationEvidence.deleteMany({ taskId: { $in: objIds } });
       await WalletLedgerEntry.deleteMany({ userId: earnerUser._id });
+    }
+    if (campaignId) {
+      await Campaign.deleteOne({ _id: new Types.ObjectId(campaignId) });
     }
     if (disposableUserIds.length > 0) {
       await User.deleteMany({ _id: { $in: disposableUserIds.map((id) => new Types.ObjectId(id)) } });
@@ -290,12 +290,17 @@ describe('Simple Task Flows End-to-End Verification (Sandbox)', () => {
       assert.equal(dupRes.status, 200);
       assert.equal(dupData.data.reconciled, true);
 
-      // Verify exactly ONE reward entry in wallet ledger
+      // Verify exactly ONE TaskCompletion created (PENDING_REVIEW until Admin approves; zero premature wallet credit)
+      const completionCount = await TaskCompletion.countDocuments({
+        taskId: new Types.ObjectId(articleTaskId),
+        userId: earnerUser._id,
+      });
+      assert.equal(completionCount, 1, 'Exactly one TaskCompletion must exist for completion');
       const ledgerCount = await WalletLedgerEntry.countDocuments({
         userId: earnerUser._id,
         referenceEntity: 'TaskCompletion',
       });
-      assert.equal(ledgerCount, 1, 'Exactly one reward ledger entry must exist for completion');
+      assert.equal(ledgerCount, 0, 'Pending review completion must not credit wallet before Admin approval');
     });
   });
 
@@ -570,14 +575,14 @@ describe('Simple Task Flows End-to-End Verification (Sandbox)', () => {
       assert.equal(replayRes.status, 404);
       assert.equal(replayData.error.code, 'SESSION_NOT_FOUND');
 
-      // Duplicate Task Re-Start Rejection
+      // Duplicate Task Re-Start returns idempotent COMPLETED state without issuing a new session
       const restartRes = await fetch(`${baseUrl}/api/tasks/${ytTaskId}/youtube-learning/start`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${earnerToken}` },
       });
       const restartData: any = await restartRes.json();
-      assert.equal(restartRes.status, 400);
-      assert.equal(restartData.error.code, 'TASK_ALREADY_COMPLETED');
+      assert.equal(restartRes.status, 200);
+      assert.equal(restartData.success, true);
     });
   });
 

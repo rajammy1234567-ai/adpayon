@@ -7,6 +7,8 @@ export interface IShoppingMerchant extends Document {
   description: string;
   destinationUrl: string;
   cashbackTerms: string;
+  category?: string;
+  priceDisplay?: string;
   featuredBadge?: string;
   displayOrder: number;
   isActive: boolean;
@@ -43,6 +45,18 @@ const shoppingMerchantSchema = new Schema<IShoppingMerchant>(
       required: [true, 'Cashback terms is required'],
       trim: true,
       maxlength: [500, 'Terms cannot exceed 500 characters'],
+    },
+    category: {
+      type: String,
+      trim: true,
+      default: 'General',
+      maxlength: [60, 'Category cannot exceed 60 characters'],
+      index: true,
+    },
+    priceDisplay: {
+      type: String,
+      trim: true,
+      maxlength: [40, 'Price display cannot exceed 40 characters'],
     },
     featuredBadge: {
       type: String,

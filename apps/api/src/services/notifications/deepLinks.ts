@@ -17,6 +17,7 @@ export const ALLOWLISTED_NOTIFICATION_SCREENS = [
   'ReferralInvite',
   'ShoppingCashback',
   'MobileRecharge',
+  'LiveMeetings',
 ] as const;
 
 export type AllowlistedNotificationScreen = (typeof ALLOWLISTED_NOTIFICATION_SCREENS)[number];

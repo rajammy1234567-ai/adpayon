@@ -70,6 +70,7 @@ const DEMO_ADMIN_ALLOWED_GET_PATTERNS: RegExp[] = [
   /^\/admin\/news$/,
   /^\/admin\/videos$/,
   /^\/admin\/banners$/,
+  /^\/admin\/meetings(\/[a-zA-Z0-9_-]+)?$/,
   /^\/admin\/shopping\/(merchants|claims)$/,
   /^\/admin\/play-earn\/(configs|attempts)$/,
   /^\/admin\/attendance\/records$/,

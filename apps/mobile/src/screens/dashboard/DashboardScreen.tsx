@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   RefreshControl,
   ScrollView,
@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { HomeTopHeader } from '../../components/home/HomeTopHeader';
 import { PromotionalCarousel } from '../../components/home/PromotionalCarousel';
@@ -30,6 +30,16 @@ export const DashboardScreen: React.FC = () => {
   const { fetchSummary } = useWalletStore();
   const bottomSpacing = useBottomTabSpacing() + 30;
   const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    fetchSummary().catch(() => {});
+  }, [fetchSummary]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchSummary().catch(() => {});
+    }, [fetchSummary])
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);

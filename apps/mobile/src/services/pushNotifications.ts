@@ -25,6 +25,7 @@ export const ALLOWLISTED_MOBILE_SCREENS = new Set<string>([
   'ReferralInvite',
   'ShoppingCashback',
   'MobileRecharge',
+  'LiveMeetings',
 ]);
 
 let notificationsModulePromise: Promise<typeof import('expo-notifications') | null> | null = null;

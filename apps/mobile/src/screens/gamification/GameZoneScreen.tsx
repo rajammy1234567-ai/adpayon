@@ -24,14 +24,38 @@ import { BubbleShooterGame } from '../../components/games/BubbleShooterGame';
 import { Game2048 } from '../../components/games/Game2048';
 import { MemoryMatchGame } from '../../components/games/MemoryMatchGame';
 import { WordPuzzleGame } from '../../components/games/WordPuzzleGame';
+import { QuizChallengeGame } from '../../components/games/QuizChallengeGame';
+import { TicTacToeGame } from '../../components/games/TicTacToeGame';
+import { MathChallengeGame } from '../../components/games/MathChallengeGame';
+import { SnakeGame } from '../../components/games/SnakeGame';
+import { ReactionTestGame } from '../../components/games/ReactionTestGame';
+import { SlidingPuzzleGame } from '../../components/games/SlidingPuzzleGame';
+import { ColorMatchGame } from '../../components/games/ColorMatchGame';
 
-type GameId = 'BUBBLE' | '2048' | 'MEMORY' | 'WORD';
+type GameId =
+  | 'QUIZ_CHALLENGE'
+  | 'MEMORY'
+  | '2048'
+  | 'TIC_TAC_TOE'
+  | 'MATH_CHALLENGE'
+  | 'WORD'
+  | 'SNAKE'
+  | 'REACTION_TEST'
+  | 'SLIDING_PUZZLE'
+  | 'COLOR_MATCH'
+  | 'BUBBLE';
 
 const GAMES: { id: GameId; name: string; category: string; color: string; badge?: string }[] = [
-  { id: 'BUBBLE', name: 'Bubble Shooter', category: 'Action', color: '#6366F1', badge: 'POPULAR' },
-  { id: '2048', name: '2048 Classic', category: 'Puzzle', color: '#8B5CF6' },
+  { id: 'QUIZ_CHALLENGE', name: 'Quiz Challenge', category: 'Trivia', color: '#8B5CF6', badge: 'NEW' },
   { id: 'MEMORY', name: 'Memory Match', category: 'Mind', color: '#10B981' },
-  { id: 'WORD', name: 'Word Puzzle', category: 'Word', color: '#FACC15' },
+  { id: '2048', name: '2048', category: 'Puzzle', color: '#6366F1' },
+  { id: 'TIC_TAC_TOE', name: 'Tic Tac Toe', category: 'Strategy', color: '#EC4899' },
+  { id: 'MATH_CHALLENGE', name: 'Math Challenge', category: 'Logic', color: '#3B82F6' },
+  { id: 'WORD', name: 'Word Puzzle', category: 'Word', color: '#F59E0B' },
+  { id: 'SNAKE', name: 'Snake', category: 'Arcade', color: '#10B981' },
+  { id: 'REACTION_TEST', name: 'Reaction Test', category: 'Reflex', color: '#EF4444' },
+  { id: 'SLIDING_PUZZLE', name: 'Sliding Puzzle', category: 'Puzzle', color: '#7C3AED' },
+  { id: 'COLOR_MATCH', name: 'Color Match', category: 'Focus', color: '#0EA5E9' },
 ];
 
 export const GameZoneScreen: React.FC = () => {
@@ -39,7 +63,7 @@ export const GameZoneScreen: React.FC = () => {
   const bottomSpacing = useBottomTabSpacing() + 24;
   const { availablePoints, fetchSummary, fetchTransactions } = useWalletStore();
 
-  const [activeGame, setActiveGame] = useState<GameId>('BUBBLE');
+  const [activeGame, setActiveGame] = useState<GameId>('QUIZ_CHALLENGE');
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [dailyLimit, setDailyLimit] = useState(5);
   const [remainingAttempts, setRemainingAttempts] = useState(5);
@@ -290,6 +314,55 @@ export const GameZoneScreen: React.FC = () => {
                 resetSignal={resetSignal}
                 onScoreChange={setScore}
                 onGameEnd={handleGameEnd}
+              />
+            )}
+            {activeGame === 'QUIZ_CHALLENGE' && (
+              <QuizChallengeGame
+                resetSignal={resetSignal}
+                onScoreChange={setScore}
+                onGameComplete={(finalScore) => handleGameEnd(finalScore)}
+              />
+            )}
+            {activeGame === 'TIC_TAC_TOE' && (
+              <TicTacToeGame
+                resetSignal={resetSignal}
+                onScoreChange={setScore}
+                onGameComplete={(finalScore) => handleGameEnd(finalScore)}
+              />
+            )}
+            {activeGame === 'MATH_CHALLENGE' && (
+              <MathChallengeGame
+                resetSignal={resetSignal}
+                onScoreChange={setScore}
+                onGameComplete={(finalScore) => handleGameEnd(finalScore)}
+              />
+            )}
+            {activeGame === 'SNAKE' && (
+              <SnakeGame
+                resetSignal={resetSignal}
+                onScoreChange={setScore}
+                onGameComplete={(finalScore) => handleGameEnd(finalScore)}
+              />
+            )}
+            {activeGame === 'REACTION_TEST' && (
+              <ReactionTestGame
+                resetSignal={resetSignal}
+                onScoreChange={setScore}
+                onGameComplete={(finalScore) => handleGameEnd(finalScore)}
+              />
+            )}
+            {activeGame === 'SLIDING_PUZZLE' && (
+              <SlidingPuzzleGame
+                resetSignal={resetSignal}
+                onScoreChange={setScore}
+                onGameComplete={(finalScore) => handleGameEnd(finalScore)}
+              />
+            )}
+            {activeGame === 'COLOR_MATCH' && (
+              <ColorMatchGame
+                resetSignal={resetSignal}
+                onScoreChange={setScore}
+                onGameComplete={(finalScore) => handleGameEnd(finalScore)}
               />
             )}
 

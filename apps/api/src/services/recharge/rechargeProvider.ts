@@ -31,12 +31,36 @@ export interface RechargeProviderResult {
   errorMessage?: string;
 }
 
+export interface BillFetchRequest {
+  billerId: string;
+  category: 'POSTPAID' | 'DTH' | 'FASTAG' | 'ELECTRICITY' | 'GAS' | 'WATER' | 'BROADBAND';
+  customerParams: Record<string, string>;
+}
+
+export interface BillFetchResponse {
+  supported: boolean;
+  billAmountPaise?: number;
+  customerNameMasked?: string;
+  dueDate?: string;
+  billRef?: string;
+  errorMessage?: string;
+}
+
+export interface ProviderBalanceInfo {
+  providerName: string;
+  availableBalancePaise: number | null;
+  currency: 'INR';
+  isLive: boolean;
+}
+
 export interface IRechargeProvider {
   readonly name: 'disabled' | 'mock';
   readonly isEnabled: boolean;
   readonly isSynthetic: boolean;
   getOperators(): Promise<RechargeOperator[]>;
   getPlans(operatorCode: string): Promise<RechargePlanItem[]>;
+  fetchBill?(req: BillFetchRequest): Promise<BillFetchResponse>;
+  getProviderBalance?(): Promise<ProviderBalanceInfo>;
   submitRecharge(req: RechargeSubmitRequest): Promise<RechargeProviderResult>;
   checkStatus(clientRef: string, providerRef?: string): Promise<RechargeProviderResult>;
 }

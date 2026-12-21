@@ -307,9 +307,20 @@ export const CashbackManagement: React.FC = () => {
                 >
                   <ExternalLink className="w-3.5 h-3.5" /> Visit Store
                 </a>
-                <span className={`text-[11px] font-bold uppercase ${m.isActive ? 'text-emerald-400' : 'text-slate-500'}`}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await api.updateMerchant(m.id, { isActive: !m.isActive });
+                    fetchMerchants();
+                  }}
+                  className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded border ${
+                    m.isActive
+                      ? 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10'
+                      : 'text-slate-400 border-slate-600/40 bg-obsidian-800'
+                  }`}
+                >
                   {m.isActive ? 'Active' : 'Inactive'}
-                </span>
+                </button>
               </div>
             </div>
           ))}

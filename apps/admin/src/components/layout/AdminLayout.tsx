@@ -66,6 +66,7 @@ export const AdminLayout: React.FC = () => {
     { to: '/cashback', label: 'Cashback & Stores', icon: <Store className="w-5 h-5" /> },
     { to: '/play-earn', label: 'Play & Earn', icon: <Gamepad2 className="w-5 h-5" /> },
     { to: '/videos', label: 'Video Wall', icon: <Video className="w-5 h-5" /> },
+    { to: '/meetings', label: 'Live Meetings', icon: <Video className="w-5 h-5" /> },
     { to: '/banners', label: 'Sponsored Banners', icon: <ImageIcon className="w-5 h-5" /> },
     { to: '/completions', label: 'Completion Monitor', icon: <Activity className="w-5 h-5" /> },
     {

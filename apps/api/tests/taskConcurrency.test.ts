@@ -224,7 +224,7 @@ describe('Phase 8B.1: Transactional Reward Safety & Concurrency Suite', () => {
     const verifyBody = (await verifyRes.json()) as any;
     assert.equal(verifyBody.success, true);
     assert.equal(verifyBody.data.completion.rewardPoints, 25);
-    assert.equal(verifyBody.data.completion.status, 'VERIFIED');
+    assert.equal(verifyBody.data.completion.status, 'PENDING_REVIEW');
     tracker.trackCompletion(verifyBody.data.completion.id);
 
     // Assert assignment is COMPLETED
@@ -679,7 +679,7 @@ describe('Phase 8B.1: Transactional Reward Safety & Concurrency Suite', () => {
 
     const compDoc = await TaskCompletion.findById(verifyBody.data.completion.id);
     assert.ok(compDoc);
-    assert.equal(compDoc.status, 'VERIFIED');
+    assert.equal(compDoc.status, 'PENDING_REVIEW');
 
     // Retrying verify-action must be rejected with 404 NO_ACTIVE_ASSIGNMENT (no double reward)
     const retryRes = await fetch(`${baseUrl}/tasks/${standardTaskId}/verify-action`, {
@@ -1033,7 +1033,7 @@ describe('Phase 8B.1: Transactional Reward Safety & Concurrency Suite', () => {
     // Verify completion record
     const compDoc = await TaskCompletion.findById(verifyBody.data.completion.id);
     assert.ok(compDoc);
-    assert.equal(compDoc.status, 'VERIFIED');
+    assert.equal(compDoc.status, 'PENDING_REVIEW');
     assert.equal(compDoc.rewardPoints, 20);
 
     // Verify task counter incremented by exactly 1

@@ -139,7 +139,7 @@ export async function validatePuzzleApi(payload: {
   return res.data;
 }
 
-export async function startGameZoneApi(gameId: 'BUBBLE' | '2048' | 'MEMORY' | 'WORD'): Promise<{
+export async function startGameZoneApi(gameId: string): Promise<{
   attemptId: string;
   gameId: string;
   dailyLimit: number;
@@ -157,7 +157,7 @@ export async function startGameZoneApi(gameId: 'BUBBLE' | '2048' | 'MEMORY' | 'W
 
 export async function completeGameZoneApi(payload: {
   attemptId: string;
-  gameId: 'BUBBLE' | '2048' | 'MEMORY' | 'WORD';
+  gameId: string;
   score: number;
   durationSeconds: number;
   stats?: Record<string, any>;

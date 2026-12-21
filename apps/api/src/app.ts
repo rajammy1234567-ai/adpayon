@@ -31,6 +31,7 @@ import { adConfigRouter } from './routes/adConfig.routes';
 import { notificationRouter } from './routes/notification.routes';
 import { advertiserRouter } from './routes/advertiser.routes';
 import { rechargeRouter } from './routes/recharge.routes';
+import { meetingRouter } from './routes/meeting.routes';
 import { notFoundHandler } from './middleware/notFound';
 import { errorHandler } from './middleware/errorHandler';
 
@@ -128,6 +129,7 @@ export function createApp(): Application {
   app.use('/api', notificationRouter);
   app.use('/api', advertiserRouter);
   app.use('/api', rechargeRouter);
+  app.use('/api', meetingRouter);
   app.use('/', privacyRouter);
   app.use('/', referralLinkRouter);
 

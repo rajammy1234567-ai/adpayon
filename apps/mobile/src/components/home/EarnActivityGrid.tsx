@@ -14,6 +14,7 @@ import {
   Users,
   ShoppingBag,
   Smartphone,
+  Video,
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { MotionPress } from '../ui/MotionPrimitives';
@@ -132,6 +133,15 @@ export const EarnActivityGrid: React.FC = () => {
       iconColor: '#16A34A',
       Icon: Smartphone,
       onPress: (nav) => nav.navigate('MobileRecharge'),
+    },
+    {
+      id: 'meetings',
+      title: 'Live Meetings',
+      subtitle: 'ट्रेनिंग जुड़ें',
+      bgColor: '#F3E8FF',
+      iconColor: '#7C3AED',
+      Icon: Video,
+      onPress: (nav) => nav.navigate('LiveMeetings'),
     },
   ];
 

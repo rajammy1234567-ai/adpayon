@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -42,6 +42,7 @@ export const WalletScreen: React.FC = () => {
   const { availablePoints, totalEarnedPoints, transactions, fetchSummary, fetchTransactions } = useWalletStore();
 
   const [activeTab, setActiveTab] = useState('ALL');
+  const scrollRef = useRef<any>(null);
 
   useEffect(() => {
     fetchSummary();
@@ -86,6 +87,7 @@ export const WalletScreen: React.FC = () => {
       </View>
 
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomSpacing }]}
         showsVerticalScrollIndicator={false}
       >
@@ -126,7 +128,11 @@ export const WalletScreen: React.FC = () => {
 
             <TouchableOpacity
               activeOpacity={0.88}
-              onPress={() => {}}
+              onPress={() => {
+                setActiveTab('ALL');
+                fetchTransactions().catch(() => {});
+                scrollRef.current?.scrollTo({ y: 260, animated: true });
+              }}
               style={styles.historyBtn}
             >
               <Clock size={16} color="#FFFFFF" />

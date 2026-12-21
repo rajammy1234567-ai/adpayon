@@ -37,6 +37,7 @@ import { QuizLeaderboardScreen } from '../screens/quiz/QuizLeaderboardScreen';
 import { ReferralInviteScreen } from '../screens/referral/ReferralInviteScreen';
 import { MobileRechargeScreen } from '../screens/utility/MobileRechargeScreen';
 import { ShoppingCashbackScreen } from '../screens/utility/ShoppingCashbackScreen';
+import { LiveMeetingsScreen } from '../screens/meetings/LiveMeetingsScreen';
 import { VideoWatchTaskScreen } from '../screens/earn/VideoWatchTaskScreen';
 import { YouTubeLearningTaskScreen } from '../screens/earn/YouTubeLearningTaskScreen';
 import { ArticleReadTaskScreen } from '../screens/earn/ArticleReadTaskScreen';
@@ -166,6 +167,7 @@ export const RootNavigator: React.FC = () => {
             <Stack.Screen name="NewsTasks" component={NewsTasksScreen} />
             <Stack.Screen name="MobileRecharge" component={MobileRechargeScreen} />
             <Stack.Screen name="ShoppingCashback" component={ShoppingCashbackScreen} />
+            <Stack.Screen name="LiveMeetings" component={LiveMeetingsScreen} />
             <Stack.Screen name="KycUpload" component={KycUploadScreen} />
             <Stack.Screen name="VideoWatchTask" component={VideoWatchTaskScreen} />
             <Stack.Screen name="YouTubeLearningTask" component={YouTubeLearningTaskScreen} />

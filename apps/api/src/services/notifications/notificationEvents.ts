@@ -282,3 +282,51 @@ export async function notifyRechargeOutcome(params: {
     sourceEntity: { entityType: 'RechargeTransaction', entityId: params.rechargeCode },
   });
 }
+
+export async function notifyMeetingAnnounced(params: {
+  meetingId: string;
+  title: string;
+  platform: 'GOOGLE_MEET' | 'ZOOM';
+  scheduledAt: Date;
+  audienceType: 'ALL_USERS' | 'SELECTED_USERS';
+  targetUserIds?: Types.ObjectId[];
+  announceVersion: number;
+  createdBy?: Types.ObjectId;
+}): Promise<{ created: boolean; campaignId?: string }> {
+  const platformLabel = params.platform === 'GOOGLE_MEET' ? 'Google Meet' : 'Zoom';
+  const whenText = params.scheduledAt.toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Asia/Kolkata',
+  });
+
+  if (params.audienceType === 'SELECTED_USERS') {
+    const userIds = params.targetUserIds || [];
+    if (userIds.length === 0) {
+      return { created: false };
+    }
+    return createEventCampaignIdempotent({
+      dedupeKey: `meeting-announced:${params.meetingId}:v${params.announceVersion}`,
+      title: `Live Training: ${params.title}`,
+      body: `Join via ${platformLabel} on ${whenText}. Tap to open Live Meetings & Training.`,
+      type: 'ADMIN_ANNOUNCEMENT',
+      audienceType: 'SINGLE_USER',
+      audienceFilter: { userIds },
+      deepLink: { screen: 'LiveMeetings', params: { meetingId: params.meetingId } },
+      createdBy: params.createdBy,
+      sourceEntity: { entityType: 'LiveMeeting', entityId: params.meetingId },
+    });
+  }
+
+  return createEventCampaignIdempotent({
+    dedupeKey: `meeting-announced:${params.meetingId}:v${params.announceVersion}`,
+    title: `Live Training: ${params.title}`,
+    body: `Join via ${platformLabel} on ${whenText}. Tap to open Live Meetings & Training.`,
+    type: 'ADMIN_ANNOUNCEMENT',
+    audienceType: 'ALL_ELIGIBLE',
+    audienceFilter: {},
+    deepLink: { screen: 'LiveMeetings', params: { meetingId: params.meetingId } },
+    createdBy: params.createdBy,
+    sourceEntity: { entityType: 'LiveMeeting', entityId: params.meetingId },
+  });
+}
