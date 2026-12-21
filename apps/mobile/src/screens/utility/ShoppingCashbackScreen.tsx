@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -30,7 +31,23 @@ import {
 } from '../../services/api/features.api';
 
 export const ShoppingCashbackScreen: React.FC = () => {
+  const { width: screenWidth } = useWindowDimensions();
   const bottomSpacing = useScreenBottomSpacing(56);
+  const columnGap = 12;
+  const horizontalPad = THEME.spacing.lg;
+  const cardWidth = Math.max(136, Math.floor((screenWidth - horizontalPad * 2 - columnGap) / 2));
+
+  const cleanMerchantName = (name: string) =>
+    String(name || '').replace(/\s*\(Demo Preview\)\s*$/i, '').trim();
+
+  const isPreviewMerchant = (store: any) =>
+    Boolean(
+      store?.featuredBadge === 'DEMO PREVIEW' ||
+      /preview|affiliate integration pending/i.test(String(store?.cashbackTerms || ''))
+    );
+
+  const isValidExternalUrl = (url?: string) =>
+    Boolean(url && /^https:\/\//i.test(url.trim()));
   const [activeTab, setActiveTab] = useState<'STORES' | 'MY_CLAIMS'>('STORES');
   const [merchants, setMerchants] = useState<ShoppingMerchantItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -77,16 +94,22 @@ export const ShoppingCashbackScreen: React.FC = () => {
   };
 
   const handleOpenStore = (store: ShoppingMerchantItem) => {
+    if (!isValidExternalUrl(store.destinationUrl)) {
+      appAlert('Unavailable', 'Store link is not configured yet.');
+      return;
+    }
+    const displayName = cleanMerchantName(store.name);
+    const previewMode = isPreviewMerchant(store);
     appAlert(
-      `Redirecting to ${store.name}`,
-      `Affiliate session will be opened in your browser. Complete your purchase normally, then return here and tap "Claim Cashback" with your order invoice.\n\nNote: Simply clicking this link does not create earnings. Verification requires an approved invoice.`,
+      `Open ${displayName}`,
+      previewMode
+        ? 'Opening store website in your browser. Affiliate cashback tracking is currently in Preview Mode and disabled.'
+        : 'Opening partner store in your browser. Return here after your purchase to submit an invoice claim.',
       [
         {
           text: 'Open Store',
           onPress: () => {
-            if (store.destinationUrl) {
-              Linking.openURL(store.destinationUrl).catch(() => {});
-            }
+            Linking.openURL(store.destinationUrl).catch(() => {});
           },
         },
         { text: 'Cancel', style: 'cancel' },
@@ -152,7 +175,7 @@ export const ShoppingCashbackScreen: React.FC = () => {
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.container}>
       <Header
         title="Shopping Cashback"
-        subtitle="Earn real cash rewards on purchases from partner retail stores"
+        subtitle="Explore partner retail stores & verified offers"
       />
 
       {/* Tabs */}
@@ -190,14 +213,14 @@ export const ShoppingCashbackScreen: React.FC = () => {
       >
         {activeTab === 'STORES' ? (
           <>
-            {/* Compact Banner */}
+            {/* Concise Preview Disclosure */}
             <Card variant="gold" style={styles.bannerCard}>
               <View style={styles.bannerRow}>
                 <Text style={styles.bannerEmoji}>🛍️</Text>
                 <View style={styles.bannerCol}>
-                  <Text style={styles.bannerTitle}>Partner Shopping & Cashback</Text>
+                  <Text style={styles.bannerTitle}>Partner Stores (Preview)</Text>
                   <Text style={styles.bannerDesc}>
-                    Shop via partner links and submit your purchase receipt for verified review.
+                    Explore verified store links by category. Affiliate cashback claims remain disabled until partner tracking is activated.
                   </Text>
                 </View>
               </View>
@@ -205,25 +228,25 @@ export const ShoppingCashbackScreen: React.FC = () => {
 
             {/* Popular Stores Horizontal Strip */}
             {merchants.length > 0 && (
-              <View style={{ marginBottom: 16 }}>
+              <View style={{ marginBottom: 14 }}>
                 <Text style={styles.storesHeader}>Popular Stores</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-                  {merchants.slice(0, 6).map((store: any) => (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 4 }}>
+                  {merchants.slice(0, 6).map((store: any, idx: number) => (
                     <TouchableOpacity
                       key={`pop-${store.id}`}
                       activeOpacity={0.8}
                       onPress={() => handleOpenStore(store)}
-                      style={styles.popularStoreChip}
+                      style={[styles.popularStoreChip, { marginRight: idx < Math.min(merchants.length, 6) - 1 ? 10 : 0 }]}
                     >
                       <View style={styles.logoCircle}>
                         {store.logoUrl ? (
                           <Image source={{ uri: store.logoUrl }} style={styles.logoImg} resizeMode="contain" />
                         ) : (
-                          <Text style={styles.logoFallback}>{store.name.charAt(0).toUpperCase()}</Text>
+                          <Text style={styles.logoFallback}>{cleanMerchantName(store.name).charAt(0).toUpperCase()}</Text>
                         )}
                       </View>
-                      <Text style={styles.popularStoreName} numberOfLines={1}>{store.name}</Text>
-                      <Text style={styles.popularStoreTerms} numberOfLines={1}>{store.cashbackTerms || 'Partner Store'}</Text>
+                      <Text style={styles.popularStoreName} numberOfLines={1}>{cleanMerchantName(store.name)}</Text>
+                      <Text style={styles.popularStoreTerms} numberOfLines={1}>{store.category || 'General'}</Text>
                     </TouchableOpacity>
                   ))}
                 </ScrollView>
@@ -311,58 +334,65 @@ export const ShoppingCashbackScreen: React.FC = () => {
                 }
                 return (
                   <View style={styles.storesGrid}>
-                    {filteredMerchants.map((store: any) => (
-                      <Card key={store.id} variant="default" style={styles.storeCard}>
-                        <View style={styles.storeHeader}>
-                          <View style={styles.logoCircle}>
-                            {store.logoUrl ? (
-                              <Image source={{ uri: store.logoUrl }} style={styles.logoImg} resizeMode="contain" />
-                            ) : (
-                              <Text style={styles.logoFallback}>{store.name.charAt(0).toUpperCase()}</Text>
-                            )}
+                    {filteredMerchants.map((store: any, idx: number) => {
+                      const displayName = cleanMerchantName(store.name);
+                      const previewOnly = isPreviewMerchant(store);
+                      const canOpen = isValidExternalUrl(store.destinationUrl);
+                      return (
+                        <Card
+                          key={store.id}
+                          variant="default"
+                          style={[
+                            styles.storeCard,
+                            {
+                              width: cardWidth,
+                              marginRight: idx % 2 === 0 ? columnGap : 0,
+                              marginBottom: columnGap,
+                            },
+                          ] as any}
+                        >
+                          <View style={styles.storeHeader}>
+                            <View style={styles.logoCircle}>
+                              {store.logoUrl ? (
+                                <Image source={{ uri: store.logoUrl }} style={styles.logoImg} resizeMode="contain" />
+                              ) : (
+                                <Text style={styles.logoFallback}>{displayName.charAt(0).toUpperCase()}</Text>
+                              )}
+                            </View>
+                            <View style={styles.categoryPill}>
+                              <Text style={styles.categoryPillText} numberOfLines={1}>
+                                {store.category || 'General'}
+                              </Text>
+                            </View>
                           </View>
-                          <View style={{ alignItems: 'flex-end', flex: 1, marginLeft: 6 }}>
-                            {store.featuredBadge ? (
-                              <Badge label={store.featuredBadge} variant="gold" />
-                            ) : (
-                              <View style={styles.categoryPill}>
-                                <Text style={styles.categoryPillText} numberOfLines={1}>
-                                  {store.category || 'General'}
-                                </Text>
-                              </View>
-                            )}
-                          </View>
-                        </View>
 
-                        <Text style={styles.storeName} numberOfLines={1}>{store.name}</Text>
-                        <Text style={styles.storeDesc} numberOfLines={2}>
-                          {store.description || 'Verified partner retail store'}
-                        </Text>
-
-                        <View style={styles.termsBox}>
-                          <Text style={styles.termsValue} numberOfLines={2}>
-                            {store.cashbackTerms}
+                          <Text style={styles.storeName} numberOfLines={1}>{displayName}</Text>
+                          <Text style={styles.storeStatusText} numberOfLines={1}>
+                            {previewOnly ? 'Preview Mode' : store.cashbackTerms}
                           </Text>
-                        </View>
 
-                        <View style={styles.storeBtnRow}>
-                          <Button
-                            title="Buy ↗"
-                            onPress={() => handleOpenStore(store)}
-                            variant="secondary"
-                            size="sm"
-                            style={{ flex: 1 }}
-                          />
-                          <Button
-                            title="Claim"
-                            onPress={() => handleOpenClaimModal(store)}
-                            variant="primary"
-                            size="sm"
-                            style={{ flex: 1 }}
-                          />
-                        </View>
-                      </Card>
-                    ))}
+                          <View style={styles.storeBtnRow}>
+                            <Button
+                              title="Explore ↗"
+                              onPress={() => handleOpenStore(store)}
+                              disabled={!canOpen}
+                              variant="secondary"
+                              size="sm"
+                              style={{ flex: 1 }}
+                            />
+                            {!previewOnly ? (
+                              <Button
+                                title="Claim"
+                                onPress={() => handleOpenClaimModal(store)}
+                                variant="primary"
+                                size="sm"
+                                style={{ flex: 1 }}
+                              />
+                            ) : null}
+                          </View>
+                        </Card>
+                      );
+                    })}
                   </View>
                 );
               })()
@@ -597,11 +627,10 @@ const styles = StyleSheet.create({
   storesGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 10,
+    alignItems: 'stretch',
   },
   popularStoreChip: {
-    width: 104,
+    width: 98,
     backgroundColor: THEME.colors.surface,
     borderWidth: 1,
     borderColor: THEME.colors.border,
@@ -619,13 +648,13 @@ const styles = StyleSheet.create({
   popularStoreTerms: {
     fontSize: 10,
     fontWeight: '600',
-    color: '#D97706',
+    color: THEME.colors.primary,
     marginTop: 2,
     textAlign: 'center',
   },
   logoCircle: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: 10,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -636,8 +665,8 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   logoImg: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
   },
   logoFallback: {
     fontSize: 16,
@@ -646,29 +675,25 @@ const styles = StyleSheet.create({
   },
   categoryPill: {
     backgroundColor: THEME.colors.surfaceElevated,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    maxWidth: 88,
   },
   categoryPillText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
     color: THEME.colors.textSecondary,
   },
   storeCard: {
-    width: '48.5%',
     padding: 12,
-    marginBottom: 2,
+    borderRadius: 14,
   },
   storeHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     marginBottom: 8,
-  },
-  storeLogo: {
-    width: 80,
-    height: 35,
   },
   storeName: {
     fontSize: 14,
@@ -676,31 +701,11 @@ const styles = StyleSheet.create({
     color: THEME.colors.textPrimary,
     marginBottom: 3,
   },
-  storeDesc: {
+  storeStatusText: {
     fontSize: 11,
-    color: THEME.colors.textSecondary,
-    lineHeight: 15,
-    marginBottom: 8,
-    minHeight: 30,
-  },
-  termsBox: {
-    backgroundColor: 'rgba(217, 119, 6, 0.08)',
-    padding: 7,
-    borderRadius: 8,
-    marginBottom: 10,
-    minHeight: 38,
-    justifyContent: 'center',
-  },
-  termsLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#D97706',
-    textTransform: 'uppercase',
-  },
-  termsValue: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#B45309',
+    marginBottom: 10,
   },
   storeBtnRow: {
     flexDirection: 'row',
