@@ -27,7 +27,7 @@ import { Category, Offer, SponsoredBannerItem } from '@adpayon/shared';
 import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
 import { getCategoriesApi } from '../../services/api/category.api';
 import { getOffersApi, startOffer18ClickApi } from '../../services/api/offer.api';
-import { getSponsoredBannersApi } from '../../services/api/features.api';
+import { getSponsoredBannersApi, resolveBannerMediaUrl } from '../../services/api/features.api';
 import { openBannerDestination } from '../../utils/bannerNavigation';
 import { PhotoBannerCard } from '../../components/home/PhotoBannerCard';
 import { RootStackParamList, MainTabParamList } from '../../navigation/types';
@@ -219,7 +219,7 @@ export const CategoriesScreen: React.FC = () => {
             filteredOffers.map((item) => {
               const pts = item.rewardPoints || 0;
               const isOffer18 = item.verificationMode === 'OFFER18_TRACKED';
-              const logoUri = item.content?.logoUrl || item.bannerUrl || item.images?.[0];
+              const logoUri = resolveBannerMediaUrl(item.content?.logoUrl || item.bannerUrl || item.images?.[0]);
 
               return (
                 <TouchableOpacity
@@ -238,7 +238,7 @@ export const CategoriesScreen: React.FC = () => {
                     )}
                     <View style={styles.offerHeaderInfo}>
                       <View style={styles.titleBadgeRow}>
-                        <Text style={styles.offerTitle} numberOfLines={1}>
+                        <Text style={styles.offerTitle} numberOfLines={2}>
                           {item.title}
                         </Text>
                         <View style={[styles.modeTag, isOffer18 ? styles.modeTagO18 : styles.modeTagManual]}>

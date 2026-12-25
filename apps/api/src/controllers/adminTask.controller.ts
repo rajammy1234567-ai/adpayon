@@ -83,6 +83,17 @@ export function validateTaskCategoryAndConfigs(
   if (!category) return;
 
   if (category === 'APP_INSTALL' || category === 'APP_TESTING') {
+    if (
+      category === 'APP_INSTALL' &&
+      verificationMethod === 'FIRST_PARTY_ACTION' &&
+      configs.appInstallConfig?.attributionMethod !== 'IN_APP_FEEDBACK'
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'APP_INSTALL tasks must use AUTHENTICATED_WEBHOOK or MANUAL_REVIEW (FIRST_PARTY_ACTION is prohibited)',
+        path: ['verificationMethod'],
+      });
+    }
     if (!configs.appInstallConfig) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -1698,6 +1709,11 @@ export async function reviewCompletion(req: AuthenticatedRequest, res: Response)
       });
       return;
     }
+
+    completion.status = 'VERIFIED';
+    completion.adminReviewNotes = parsed.data.adminReviewNotes;
+    completion.reviewedBy = req.user!._id;
+    completion.rejectionReason = undefined;
 
     // Notifications fire ONLY after the MongoDB transaction has committed
     if (approvedLedgerDocId) {

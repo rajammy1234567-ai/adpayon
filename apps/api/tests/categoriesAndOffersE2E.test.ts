@@ -268,6 +268,9 @@ describe('Categories, Offers, Signed Referral Attribution & Integer Accounting E
     await User.deleteMany({
       _id: { $in: [adminUser?._id, sponsorL2User?._id, sponsorL1User?._id, memberUser?._id] },
     });
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+    }
   });
 
   // -------------------------------------------------------------

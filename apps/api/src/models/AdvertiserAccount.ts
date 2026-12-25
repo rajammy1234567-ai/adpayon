@@ -9,6 +9,7 @@ export type AdvertiserAccountStatus =
 
 export interface IAdvertiserAccount extends Document {
   _id: Types.ObjectId;
+  userId?: Types.ObjectId;
   businessName: string;
   contactPerson: string;
   mobile: string;
@@ -34,6 +35,7 @@ export interface IAdvertiserAccount extends Document {
 
 const advertiserAccountSchema = new Schema<IAdvertiserAccount>(
   {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: false },
     businessName: { type: String, required: true, trim: true, maxlength: 140 },
     contactPerson: { type: String, required: true, trim: true, maxlength: 100 },
     mobile: {
@@ -94,6 +96,7 @@ const advertiserAccountSchema = new Schema<IAdvertiserAccount>(
 );
 
 advertiserAccountSchema.index({ mobile: 1 }, { unique: true });
+advertiserAccountSchema.index({ userId: 1 }, { unique: true, sparse: true });
 advertiserAccountSchema.index({ email: 1 }, { unique: true, sparse: true });
 advertiserAccountSchema.index({ sponsorRef: 1 }, { unique: true, sparse: true });
 advertiserAccountSchema.index({ sponsorId: 1 }, { sparse: true });

@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { User, IUser, AdminAuditLog, AuthSecurityEvent } from '../models';
+import { User, IUser, AdminAuditLog, AuthSecurityEvent, SUB_ADMIN_PERMISSIONS } from '../models';
 import { hashPassword, verifyPassword } from '../services/passwordService';
 import {
   CLIENT_DEMO_ADMIN_EMAIL,
@@ -81,6 +81,8 @@ function sanitizeAdminProfile(user: IUser) {
   const demoAdmin = isDemoAdminUser(user);
   return {
     ...base,
+    role: user.role,
+    subAdminPermissions: demoAdmin ? [] : user.subAdminPermissions || [],
     isDemoAdmin: demoAdmin,
     permissions: demoAdmin
       ? [
@@ -150,8 +152,8 @@ export async function loginAdmin(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // 2. Strict ADMIN role verification
-  if (user.role !== 'ADMIN') {
+  // 2. Strict ADMIN or SUB_ADMIN role verification
+  if (user.role !== 'ADMIN' && user.role !== 'SUB_ADMIN') {
     logger.warn({ mobile: normalizedMobile, role: user.role, ip: req.ip }, 'SECURITY ALERT: Non-admin attempted admin login');
     await AuthSecurityEvent.create({
       userId: user._id,
@@ -684,5 +686,172 @@ export async function authorizeClientAdmin(req: AuthenticatedRequest, res: Respo
     success: true,
     message: 'Client administrator authorized with mandatory SMS MFA.',
     data: { admin: sanitizeAdminProfile(adminUser) },
+  });
+}
+
+// ======================= SCOPED SUB-ADMIN MANAGEMENT (SUPER ADMIN ONLY) =======================
+
+const subAdminCreateSchema = z.object({
+  mobile: z.string().trim().min(10).max(16),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().optional().or(z.literal('')),
+  password: z.string().min(8).max(100),
+  permissions: z.array(z.enum(SUB_ADMIN_PERMISSIONS)).min(1),
+});
+
+export async function listSubAdmins(_req: AuthenticatedRequest, res: Response): Promise<void> {
+  const subs = await User.find({ role: 'SUB_ADMIN' })
+    .select('_id name mobile email status role subAdminPermissions createdAt')
+    .sort({ createdAt: -1 })
+    .lean();
+
+  res.status(200).json({
+    success: true,
+    data: {
+      availablePermissions: [...SUB_ADMIN_PERMISSIONS],
+      subAdmins: subs.map((s) => ({
+        id: s._id.toString(),
+        name: s.name,
+        mobile: s.mobile,
+        email: s.email || '',
+        status: s.status,
+        role: s.role,
+        subAdminPermissions: s.subAdminPermissions || [],
+        createdAt: s.createdAt,
+      })),
+    },
+  });
+}
+
+export async function createOrUpdateSubAdmin(req: AuthenticatedRequest, res: Response): Promise<void> {
+  const parsed = subAdminCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid sub-admin payload' },
+    });
+    return;
+  }
+
+  let normalizedMobile: string;
+  try {
+    normalizedMobile = normalizeIndianMobile(parsed.data.mobile);
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: { code: 'INVALID_MOBILE', message: err.message } });
+    return;
+  }
+
+  const existing = await User.findOne({ mobile: normalizedMobile });
+  if (existing && existing.role === 'ADMIN') {
+    res.status(409).json({
+      success: false,
+      error: { code: 'CANNOT_DOWNGRADE_ADMIN', message: 'Cannot convert a Super Admin account into Sub-Admin.' },
+    });
+    return;
+  }
+
+  const passwordHash = await hashPassword(parsed.data.password);
+  const perms = Array.from(new Set(parsed.data.permissions));
+
+  let subUser = existing;
+  if (!subUser) {
+    const suffix = Math.random().toString(36).slice(2, 8).toUpperCase();
+    subUser = await User.create({
+      mobile: normalizedMobile,
+      ...(parsed.data.email ? { email: parsed.data.email.toLowerCase() } : {}),
+      name: parsed.data.name,
+      passwordHash,
+      role: 'SUB_ADMIN',
+      subAdminPermissions: perms,
+      status: 'ACTIVE',
+      mobileVerified: true,
+      mobileVerifiedAt: new Date(),
+      referralCode: `SUBADM${suffix}`,
+      metadata: { language: 'en', accountType: 'SUB_ADMIN' },
+    });
+  } else {
+    subUser.name = parsed.data.name;
+    if (parsed.data.email) subUser.email = parsed.data.email.toLowerCase();
+    subUser.passwordHash = passwordHash;
+    subUser.role = 'SUB_ADMIN';
+    subUser.subAdminPermissions = perms;
+    subUser.status = 'ACTIVE';
+    await subUser.save();
+  }
+
+  await AdminAuditLog.create({
+    adminId: req.user!._id,
+    action: 'SUB_ADMIN_PROVISIONED',
+    targetEntity: 'User',
+    targetId: subUser._id.toString(),
+    details: { subAdminPermissions: perms, status: subUser.status },
+    ipAddress: req.ip || '127.0.0.1',
+  });
+
+  res.status(201).json({
+    success: true,
+    data: {
+      subAdmin: {
+        id: subUser._id.toString(),
+        name: subUser.name,
+        mobile: subUser.mobile,
+        role: subUser.role,
+        status: subUser.status,
+        subAdminPermissions: subUser.subAdminPermissions,
+      },
+    },
+  });
+}
+
+export async function updateSubAdminPermissions(req: AuthenticatedRequest, res: Response): Promise<void> {
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid Sub-Admin ID' } });
+    return;
+  }
+  const schema = z.object({
+    permissions: z.array(z.enum(SUB_ADMIN_PERMISSIONS)).optional(),
+    status: z.enum(['ACTIVE', 'SUSPENDED']).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid update payload' } });
+    return;
+  }
+
+  const user = await User.findOne({ _id: id, role: 'SUB_ADMIN' });
+  if (!user) {
+    res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Sub-Admin not found' } });
+    return;
+  }
+
+  if (parsed.data.permissions !== undefined) {
+    user.subAdminPermissions = Array.from(new Set(parsed.data.permissions));
+  }
+  if (parsed.data.status !== undefined) {
+    user.status = parsed.data.status;
+  }
+  await user.save();
+
+  await AdminAuditLog.create({
+    adminId: req.user!._id,
+    action: 'SUB_ADMIN_UPDATED',
+    targetEntity: 'User',
+    targetId: user._id.toString(),
+    details: { subAdminPermissions: user.subAdminPermissions, status: user.status },
+    ipAddress: req.ip || '127.0.0.1',
+  });
+
+  res.status(200).json({
+    success: true,
+    data: {
+      subAdmin: {
+        id: user._id.toString(),
+        name: user.name,
+        mobile: user.mobile,
+        status: user.status,
+        subAdminPermissions: user.subAdminPermissions,
+      },
+    },
   });
 }

@@ -15,6 +15,10 @@ import {
   ShoppingBag,
   Smartphone,
   Video,
+  Share2,
+  GraduationCap,
+  FolderKanban,
+  Briefcase,
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { MotionPress } from '../ui/MotionPrimitives';
@@ -142,6 +146,42 @@ export const EarnActivityGrid: React.FC = () => {
       iconColor: '#7C3AED',
       Icon: Video,
       onPress: (nav) => nav.navigate('LiveMeetings'),
+    },
+    {
+      id: 'social',
+      title: 'Social Tasks',
+      subtitle: 'सोशल मीडिया',
+      bgColor: '#FCE7F3',
+      iconColor: '#DB2777',
+      Icon: Share2,
+      onPress: (nav) => nav.navigate('SocialMedia'),
+    },
+    {
+      id: 'academy',
+      title: 'Academy',
+      subtitle: 'सीखें और बढ़ें',
+      bgColor: '#EDE9FE',
+      iconColor: '#6D28D9',
+      Icon: GraduationCap,
+      onPress: (nav) => nav.navigate('Academy'),
+    },
+    {
+      id: 'materials',
+      title: 'Promo Kit',
+      subtitle: 'मार्केटिंग किट',
+      bgColor: '#FEF3C7',
+      iconColor: '#D97706',
+      Icon: FolderKanban,
+      onPress: (nav) => nav.navigate('MarketingMaterials'),
+    },
+    {
+      id: 'business',
+      title: 'Promote Biz',
+      subtitle: 'बिज़नेस प्रमोशन',
+      bgColor: '#E0E7FF',
+      iconColor: '#4F46E5',
+      Icon: Briefcase,
+      onPress: (nav) => nav.navigate('BusinessPromotion'),
     },
   ];
 

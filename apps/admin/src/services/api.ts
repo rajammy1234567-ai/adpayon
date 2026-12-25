@@ -663,7 +663,13 @@ class ApiClient {
       method: 'DELETE',
     });
   }
-  public async uploadCampaignMedia(file: File): Promise<{ fileId: string; url: string; mediaType?: 'IMAGE' | 'VIDEO' }> {
+  public async uploadCampaignMedia(file: File): Promise<{
+    fileId: string;
+    url: string;
+    mimeType?: string;
+    mediaType?: 'IMAGE' | 'VIDEO' | 'PDF';
+    size?: number;
+  }> {
     const formData = new FormData();
     formData.append('media', file);
     const token = this.accessToken || localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
@@ -742,6 +748,46 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  // Daily Attendance Settings & Records
+  public async getAttendanceSettings() {
+    return this.request<{
+      success: boolean;
+      data: {
+        attendanceEnabled: boolean;
+        attendanceRewards: number[];
+        totalCycleReward: number;
+        timezone: string;
+        version: number;
+        updatedAt?: string;
+      };
+    }>('/admin/attendance/settings');
+  }
+  public async updateAttendanceSettings(data: {
+    attendanceEnabled?: boolean;
+    attendanceRewards?: number[];
+  }) {
+    return this.request<{
+      success: boolean;
+      data: {
+        attendanceEnabled: boolean;
+        attendanceRewards: number[];
+        totalCycleReward: number;
+        timezone: string;
+        version: number;
+        updatedAt?: string;
+      };
+    }>('/admin/attendance/settings', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+  public async listAttendanceRecords(page = 1, limit = 20) {
+    return this.request<{
+      success: boolean;
+      data: { records: any[]; total: number; page: number; limit: number };
+    }>(`/admin/attendance/records?page=${page}&limit=${limit}`);
   }
 
   // App, Attendance & Support Config
@@ -961,12 +1007,19 @@ class ApiClient {
   public async createAdminMeeting(payload: {
     title: string;
     description: string;
+    agenda?: string;
+    passcode?: string;
     platform: 'GOOGLE_MEET' | 'ZOOM';
     meetingUrl: string;
     scheduledAt: string;
     durationMinutes: number;
-    audienceType: 'ALL_USERS' | 'SELECTED_USERS';
+    audienceType: 'ALL_USERS' | 'SELECTED_USERS' | 'DOWNLINE';
     targetUserIds?: string[];
+    hostUserId?: string;
+    attendanceCode?: string;
+    attendanceRewardPoints?: number;
+    recurrenceFrequency?: 'NONE' | 'WEEKLY';
+    weeklyOccurrences?: number;
     publishImmediately?: boolean;
     sendAnnouncement?: boolean;
   }) {
@@ -980,12 +1033,17 @@ class ApiClient {
     payload: Partial<{
       title: string;
       description: string;
+      agenda: string;
+      passcode: string;
       platform: 'GOOGLE_MEET' | 'ZOOM';
       meetingUrl: string;
       scheduledAt: string;
       durationMinutes: number;
-      audienceType: 'ALL_USERS' | 'SELECTED_USERS';
+      audienceType: 'ALL_USERS' | 'SELECTED_USERS' | 'DOWNLINE';
       targetUserIds: string[];
+      hostUserId: string;
+      attendanceCode: string;
+      attendanceRewardPoints: number;
       isPublished: boolean;
     }>
   ) {
@@ -1015,6 +1073,211 @@ class ApiClient {
       `/admin/meetings/${id}/announce`,
       { method: 'POST' }
     );
+  }
+
+  // --- Social Media Department ---
+  public async listSocialMediaTasks() {
+    return this.request<{ success: boolean; data: { tasks: any[] } }>('/admin/social-media/tasks');
+  }
+  public async createSocialMediaTask(payload: any) {
+    return this.request<{ success: boolean; data: { task: any } }>('/admin/social-media/tasks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async updateSocialMediaTask(id: string, payload: any) {
+    return this.request<{ success: boolean; data: { task: any } }>(`/admin/social-media/tasks/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async listSocialMediaSubmissions(
+    params?: string | { status?: string; platform?: string; search?: string }
+  ) {
+    const query =
+      typeof params === 'string'
+        ? params
+          ? `?status=${encodeURIComponent(params)}`
+          : ''
+        : (() => {
+            const sp = new URLSearchParams();
+            if (params?.status) sp.set('status', params.status);
+            if (params?.platform) sp.set('platform', params.platform);
+            if (params?.search) sp.set('search', params.search);
+            const str = sp.toString();
+            return str ? `?${str}` : '';
+          })();
+    return this.request<{ success: boolean; data: { submissions: any[] } }>(
+      `/admin/social-media/submissions${query}`
+    );
+  }
+  public async reviewSocialMediaSubmission(
+    id: string,
+    payload: {
+      decision: 'APPROVE' | 'REJECT' | 'REQUEST_RESUBMISSION';
+      rejectionReason?: string;
+      notes?: string;
+    }
+  ) {
+    return this.request<{ success: boolean; data: any }>(`/admin/social-media/submissions/${id}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async listSocialMediaAuditLogs() {
+    return this.request<{ success: boolean; data: { logs: any[] } }>('/admin/social-media/audit-logs');
+  }
+  public async fetchAuthorizedBlobUrl(rawUrl: string): Promise<string> {
+    const resolved = resolveMediaUrl(rawUrl);
+    if (!resolved) throw new Error('Empty media URL');
+    const token = this.accessToken || localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
+    const res = await fetch(resolved, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw new Error(`Unable to load authorized asset (${res.status})`);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  }
+
+  // --- Offer18 Affiliate & S2S Management ---
+  public async getOffer18Settings() {
+    return this.request<{ success: boolean; data: any }>('/admin/offer18/settings');
+  }
+  public async updateOffer18Settings(payload: any) {
+    return this.request<{ success: boolean; data: any }>('/admin/offer18/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async getOffer18ConnectionStatus() {
+    return this.request<{ success: boolean; data: any }>('/admin/offer18/status');
+  }
+  public async listImportedOffer18Offers() {
+    return this.request<{ success: boolean; data: { offers: any[] } }>('/admin/offer18/imported');
+  }
+  public async updateImportedOffer18Offer(id: string, payload: any) {
+    return this.request<{ success: boolean; data: any }>(`/admin/offer18/offers/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async getOffer18ConversionsAndReport(status = '') {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request<{ success: boolean; data: { conversions: any[]; reconciliation: any } }>(
+      `/admin/offer18/conversions${qs}`
+    );
+  }
+
+  // --- Scoped Sub-Admin Management (Super Admin only) ---
+  public async listSubAdmins() {
+    return this.request<{
+      success: boolean;
+      data: { subAdmins: any[]; availablePermissions: string[] };
+    }>('/admin/sub-admins');
+  }
+  public async createOrUpdateSubAdmin(payload: {
+    mobile: string;
+    name: string;
+    password?: string;
+    permissions: string[];
+  }) {
+    return this.request<{ success: boolean; data: { subAdmin: any } }>('/admin/sub-admins', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async updateSubAdminPermissions(id: string, permissions: string[], isActive?: boolean) {
+    return this.request<{ success: boolean; data: { subAdmin: any } }>(
+      `/admin/sub-admins/${id}/permissions`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ permissions, ...(isActive !== undefined ? { isActive } : {}) }),
+      }
+    );
+  }
+
+  // --- ADPAYON Academy ---
+  public async listAcademyCourses() {
+    return this.request<{ success: boolean; data: { courses: any[] } }>('/admin/academy/courses');
+  }
+  public async createAcademyCourse(payload: any) {
+    return this.request<{ success: boolean; data: { course: any } }>('/admin/academy/courses', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async updateAcademyCourse(id: string, payload: any) {
+    return this.request<{ success: boolean; data: { course: any } }>(`/admin/academy/courses/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // --- Marketing Materials ---
+  public async listMarketingMaterials() {
+    return this.request<{ success: boolean; data: { materials: any[] } }>('/admin/marketing-materials');
+  }
+  public async createMarketingMaterial(payload: any) {
+    return this.request<{ success: boolean; data: { material: any } }>('/admin/marketing-materials', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async updateMarketingMaterial(id: string, payload: any) {
+    return this.request<{ success: boolean; data: { material: any } }>(`/admin/marketing-materials/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // --- Help & Support Tickets + Financial Catalogue Preview ---
+  public async listSupportTickets(status = '') {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request<{ success: boolean; data: { tickets: any[] } }>(`/admin/support/tickets${qs}`);
+  }
+  public async replySupportTicket(id: string, payload: { status: string; adminReply?: string }) {
+    return this.request<{ success: boolean; data: { ticket: any } }>(`/admin/support/tickets/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async listFinancialProducts() {
+    return this.request<{ success: boolean; data: { products: any[] } }>('/admin/financial-catalogue/products');
+  }
+  public async createFinancialProduct(payload: any) {
+    return this.request<{ success: boolean; data: { product: any } }>('/admin/financial-catalogue/products', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  public async updateFinancialProduct(id: string, payload: any) {
+    return this.request<{ success: boolean; data: { product: any } }>(
+      `/admin/financial-catalogue/products/${id}`,
+      { method: 'PUT', body: JSON.stringify(payload) }
+    );
+  }
+  public async listFinancialLeads(status = '') {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request<{ success: boolean; data: { leads: any[] } }>(`/admin/financial-catalogue/leads${qs}`);
+  }
+  public async updateFinancialLeadStatus(id: string, payload: { status: string; adminNotes?: string }) {
+    return this.request<{ success: boolean; data: { lead: any } }>(
+      `/admin/financial-catalogue/leads/${id}`,
+      { method: 'PUT', body: JSON.stringify(payload) }
+    );
+  }
+
+  // --- App Config & Feature Flags ---
+  public async getAdminConfig() {
+    return this.request<{ success: boolean; data: any }>('/admin/config');
+  }
+  public async updateAdminConfigFeatureFlags(featureFlags: Record<string, boolean>) {
+    return this.request<{ success: boolean; data: any }>('/admin/config', {
+      method: 'PUT',
+      body: JSON.stringify({ featureFlags }),
+    });
   }
 }
 

@@ -24,7 +24,8 @@ export type NotificationAudienceType =
   | 'ACTIVE_USERS'
   | 'RANK_GROUP'
   | 'TASK_ELIGIBLE'
-  | 'SINGLE_USER';
+  | 'SINGLE_USER'
+  | 'DOWNLINE';
 
 export interface INotificationDeepLink {
   screen: string;
@@ -46,6 +47,7 @@ export interface INotificationCampaign extends Document {
     minRankOrder?: number;
     taskId?: Types.ObjectId;
     activeWithinDays?: number;
+    hostUserId?: Types.ObjectId;
   };
   environment: string;
   scheduledFor: Date;
@@ -108,7 +110,7 @@ const notificationCampaignSchema = new Schema<INotificationCampaign>(
     },
     audienceType: {
       type: String,
-      enum: ['ALL_ELIGIBLE', 'SELECTED_USERS', 'ACTIVE_USERS', 'RANK_GROUP', 'TASK_ELIGIBLE', 'SINGLE_USER'],
+      enum: ['ALL_ELIGIBLE', 'SELECTED_USERS', 'ACTIVE_USERS', 'RANK_GROUP', 'TASK_ELIGIBLE', 'SINGLE_USER', 'DOWNLINE'],
       required: true,
       default: 'ALL_ELIGIBLE',
     },
@@ -118,6 +120,7 @@ const notificationCampaignSchema = new Schema<INotificationCampaign>(
       minRankOrder: { type: Number },
       taskId: { type: Schema.Types.ObjectId, ref: 'Task' },
       activeWithinDays: { type: Number, min: 1, max: 365 },
+      hostUserId: { type: Schema.Types.ObjectId, ref: 'User' },
     },
     environment: { type: String, required: true, trim: true, default: 'development' },
     scheduledFor: { type: Date, required: true, default: Date.now },

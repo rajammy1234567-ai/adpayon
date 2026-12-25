@@ -1,7 +1,23 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type UserRole = 'USER' | 'ADMIN' | 'SUPPORT' | 'FINANCE_AUDITOR';
+export type UserRole = 'USER' | 'ADMIN' | 'SUB_ADMIN' | 'SUPPORT' | 'FINANCE_AUDITOR';
 export type UserStatus = 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED' | 'BANNED';
+
+export const SUB_ADMIN_PERMISSIONS = [
+  'SOCIAL_MEDIA_VIEW',
+  'SOCIAL_MEDIA_REVIEW',
+  'SOCIAL_MEDIA_MANAGE',
+  'OFFER18_VIEW',
+  'OFFER18_MANAGE',
+  'ACADEMY_MANAGE',
+  'MARKETING_MANAGE',
+  'MEETINGS_MANAGE',
+  'SUPPORT_REPLY',
+  'BANNERS_MANAGE',
+  'OFFERS_MANAGE',
+] as const;
+
+export type SubAdminPermission = (typeof SUB_ADMIN_PERMISSIONS)[number];
 
 export interface IUser extends Document {
   walletMutationVersion?: number;
@@ -11,6 +27,7 @@ export interface IUser extends Document {
   name: string;
   passwordHash: string;
   role: UserRole;
+  subAdminPermissions?: string[];
   status: UserStatus;
   referralCode: string;
   sponsorId?: Types.ObjectId | null;
@@ -63,8 +80,12 @@ const userSchema = new Schema<IUser>(
     },
     role: {
       type: String,
-      enum: ['USER', 'ADMIN', 'SUPPORT', 'FINANCE_AUDITOR'],
+      enum: ['USER', 'ADMIN', 'SUB_ADMIN', 'SUPPORT', 'FINANCE_AUDITOR'],
       default: 'USER',
+    },
+    subAdminPermissions: {
+      type: [String],
+      default: [],
     },
     status: {
       type: String,

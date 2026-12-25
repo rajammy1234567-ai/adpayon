@@ -10,16 +10,23 @@ export type MainTabParamList = {
 
 export type RootStackParamList = {
   Splash: undefined;
-  Intro: undefined;
   OTPLogin: undefined;
-  Signup: undefined;
+  Signup:
+    | {
+        mobile: string;
+        registrationToken?: string;
+        existingName?: string;
+        legacyRegistration?: boolean;
+      }
+    | undefined;
   OTPVerify: {
     mobile: string;
-    mode: 'SIGNUP' | 'LOGIN' | 'RESET';
+    mode: 'AUTH' | 'SIGNUP' | 'LOGIN' | 'RESET';
     testOtp?: string;
     requestId?: string;
     cooldownSeconds?: number;
   };
+  StagingReviewer: undefined;
   ForgotPassword: undefined;
   OnboardingChallenges: undefined;
   MainTabs: NavigatorScreenParams<MainTabParamList>;
@@ -55,6 +62,12 @@ export type RootStackParamList = {
   MobileRecharge: undefined;
   ShoppingCashback: undefined;
   LiveMeetings: undefined;
+  SocialMedia: undefined;
+  BusinessPromotion: undefined;
+  Academy: undefined;
+  AcademyCourse: { courseId: string };
+  MarketingMaterials: undefined;
+  FinancialCatalogue: undefined;
   VideoWatchTask: { taskId: string; assignmentId?: string };
   YouTubeLearningTask: { taskId: string; assignmentId?: string };
   ArticleReadTask: { taskId: string; assignmentId?: string };

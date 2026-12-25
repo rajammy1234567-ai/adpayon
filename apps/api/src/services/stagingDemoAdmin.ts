@@ -73,7 +73,7 @@ const DEMO_ADMIN_ALLOWED_GET_PATTERNS: RegExp[] = [
   /^\/admin\/meetings(\/[a-zA-Z0-9_-]+)?$/,
   /^\/admin\/shopping\/(merchants|claims)$/,
   /^\/admin\/play-earn\/(configs|attempts)$/,
-  /^\/admin\/attendance\/records$/,
+  /^\/admin\/attendance\/(records|settings)$/,
   /^\/admin\/referrals\/(overview|users|ledger|policy)$/,
   /^\/admin\/referrals\/users\/[a-zA-Z0-9_-]+\/network$/,
   /^\/admin\/ranks\/policy$/,
@@ -84,6 +84,12 @@ const DEMO_ADMIN_ALLOWED_GET_PATTERNS: RegExp[] = [
   /^\/admin\/notifications(\/provider\/status|\/[a-zA-Z0-9_-]+)?$/,
   /^\/admin\/advertisers(\/[a-zA-Z0-9_-]+\/ledger)?$/,
   /^\/admin\/recharges$/,
+  /^\/admin\/social-media\/(tasks|submissions|audit-logs)$/,
+  /^\/admin\/offer18\/(settings|status|offers|imported|conversions|reconciliation)$/,
+  /^\/admin\/academy\/courses$/,
+  /^\/admin\/marketing-materials$/,
+  /^\/admin\/support\/tickets$/,
+  /^\/admin\/financial-catalogue\/(products|leads)$/,
 ];
 
 const DEMO_ADMIN_ALLOWED_MUTATIONS: Array<{ method: string; pattern: RegExp }> = [

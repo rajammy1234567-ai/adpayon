@@ -60,6 +60,16 @@ export function buildAudienceUserQuery(
       }
       return base;
     }
+    case 'DOWNLINE': {
+      const hostId = campaign.audienceFilter?.hostUserId;
+      if (hostId && Types.ObjectId.isValid(hostId)) {
+        return {
+          ...base,
+          $or: [{ ancestors: hostId }, { _id: hostId }],
+        };
+      }
+      return { ...base, _id: new Types.ObjectId('000000000000000000000000') };
+    }
     case 'TASK_ELIGIBLE':
     case 'ALL_ELIGIBLE':
     default:

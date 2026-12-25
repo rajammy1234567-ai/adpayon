@@ -139,14 +139,16 @@ export function getTaskActionButtonLabel(
   const normalized = String(task.category || '').trim().toUpperCase();
 
   if (task.hasActiveAssignment) {
-    if (normalized === 'APP_INSTALL' || normalized === 'APP_TESTING') return 'Check Testing Status 📱';
+    if (normalized === 'APP_INSTALL') return 'Check Install Status 📱';
+    if (normalized === 'APP_TESTING') return 'Check Testing Status 📱';
     if (normalized === 'ARTICLE_READ') return 'Resume Reading 📖';
     if (normalized === 'VIDEO_WATCH') return `Watch (+${task.rewardPoints} PTS) 🎬`;
     if (normalized === 'YOUTUBE_LEARNING') return 'Resume Learning 📺';
     return 'Resume Task ⏱️';
   }
 
-  if (normalized === 'APP_INSTALL' || normalized === 'APP_TESTING') return `Test App (+${task.rewardPoints} PTS)`;
+  if (normalized === 'APP_INSTALL') return `Discover App (+${task.rewardPoints} PTS)`;
+  if (normalized === 'APP_TESTING') return `Test App (+${task.rewardPoints} PTS)`;
   if (normalized === 'ARTICLE_READ') return `Read News (+${task.rewardPoints} PTS)`;
   if (normalized === 'VIDEO_WATCH') return `Watch (+${task.rewardPoints} PTS)`;
   if (normalized === 'YOUTUBE_LEARNING') return `Watch & Learn (+${task.rewardPoints} PTS)`;

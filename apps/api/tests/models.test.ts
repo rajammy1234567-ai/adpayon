@@ -14,7 +14,7 @@ describe('Mongoose Schema & Model Validation Tests', () => {
         err = e;
       }
       assert.ok(err);
-      assert.ok(err.errors['mobile']);
+      assert.equal(err.errors['mobile'], undefined, 'mobile is optional for internal/email accounts');
       assert.ok(err.errors['name']);
       assert.ok(err.errors['passwordHash']);
       assert.ok(err.errors['referralCode']);

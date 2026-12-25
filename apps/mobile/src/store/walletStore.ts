@@ -132,33 +132,47 @@ export const useWalletStore = create<WalletState>((set, get) => ({
       if (generation !== walletGeneration) return;
       if (!Array.isArray(data.transactions)) throw new Error('Invalid wallet history response.');
 
-      const transactions: LedgerTransactionItem[] = data.transactions.map((tx) => ({
-        displayPoints: tx.pointsEquivalent || Math.floor(Math.abs(tx.amountPaise) / 10),
-        id: tx.id,
-        idempotencyKey: `tx-${tx.id}`,
-        type:
-          tx.type === 'WITHDRAWAL_PAID'
+      const transactions: LedgerTransactionItem[] = data.transactions.map((tx) => {
+        const isAttendance =
+          tx.type === 'DAILY_ATTENDANCE' ||
+          tx.type === 'DAILY_CHECKIN' ||
+          /daily attendance/i.test(tx.notes || '');
+
+        return {
+          displayPoints: tx.pointsEquivalent || Math.floor(Math.abs(tx.amountPaise) / 10),
+          id: tx.id,
+          idempotencyKey: `tx-${tx.id}`,
+          type: isAttendance
+            ? 'DAILY_ATTENDANCE'
+            : tx.type === 'WITHDRAWAL_PAID'
             ? 'WITHDRAWAL_PAYOUT'
             : tx.type === 'WITHDRAWAL_HOLD'
             ? 'WITHDRAWAL_REQUEST'
             : tx.type === 'REFERRAL_COMMISSION'
             ? 'LEVEL_COMMISSION'
             : 'CHALLENGE_REWARD',
-        sourceCategory: tx.type.startsWith('WITHDRAWAL')
-          ? 'WITHDRAWAL'
-          : tx.type === 'REFERRAL_COMMISSION'
-          ? 'REFERRALS'
-          : 'CHALLENGES',
-        amountPaise: Math.abs(tx.amountPaise),
-        description: tx.notes,
-        status:
-          tx.status === 'CONFIRMED'
-            ? 'CREDITED'
-            : tx.status === 'REVERSED'
-            ? 'REJECTED'
-            : 'PENDING',
-        createdAt: tx.createdAt,
-      }));
+          sourceCategory: isAttendance
+            ? 'DAILY_ATTENDANCE'
+            : tx.type.startsWith('WITHDRAWAL')
+            ? 'WITHDRAWAL'
+            : tx.type === 'REFERRAL_COMMISSION'
+            ? 'REFERRALS'
+            : 'CHALLENGES',
+          amountPaise: Math.abs(tx.amountPaise),
+          description: tx.notes,
+          status:
+            tx.status === 'CONFIRMED'
+              ? 'CREDITED'
+              : tx.status === 'REVERSED'
+              ? 'REJECTED'
+              : 'PENDING',
+          createdAt: tx.createdAt,
+          attendanceDate: tx.attendanceDate,
+          dayOfCycle: tx.dayOfCycle,
+          currentStreak: tx.currentStreak,
+          rewardKind: tx.rewardKind,
+        };
+      });
 
       set({ transactions });
     } catch (e: any) {

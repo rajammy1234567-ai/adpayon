@@ -35,7 +35,7 @@ async function createEventCampaignIdempotent(params: {
     | 'REFERRAL_JOINED'
     | 'RANK_UPGRADED'
     | 'ADMIN_ANNOUNCEMENT';
-  audienceType: 'SINGLE_USER' | 'TASK_ELIGIBLE' | 'ALL_ELIGIBLE';
+  audienceType: 'SINGLE_USER' | 'TASK_ELIGIBLE' | 'ALL_ELIGIBLE' | 'DOWNLINE';
   audienceFilter: Record<string, unknown>;
   deepLink: { screen: string; params?: Record<string, string> };
   scheduledFor?: Date;
@@ -288,8 +288,9 @@ export async function notifyMeetingAnnounced(params: {
   title: string;
   platform: 'GOOGLE_MEET' | 'ZOOM';
   scheduledAt: Date;
-  audienceType: 'ALL_USERS' | 'SELECTED_USERS';
+  audienceType: 'ALL_USERS' | 'SELECTED_USERS' | 'DOWNLINE';
   targetUserIds?: Types.ObjectId[];
+  hostUserId?: Types.ObjectId | null;
   announceVersion: number;
   createdBy?: Types.ObjectId;
 }): Promise<{ created: boolean; campaignId?: string }> {
@@ -299,6 +300,23 @@ export async function notifyMeetingAnnounced(params: {
     timeStyle: 'short',
     timeZone: 'Asia/Kolkata',
   });
+
+  if (params.audienceType === 'DOWNLINE') {
+    if (!params.hostUserId) {
+      return { created: false };
+    }
+    return createEventCampaignIdempotent({
+      dedupeKey: `meeting-announced:${params.meetingId}:v${params.announceVersion}`,
+      title: `Team Live Meeting: ${params.title}`,
+      body: `Join your team session via ${platformLabel} on ${whenText}. Tap to open Live Meetings.`,
+      type: 'ADMIN_ANNOUNCEMENT',
+      audienceType: 'DOWNLINE',
+      audienceFilter: { hostUserId: params.hostUserId },
+      deepLink: { screen: 'LiveMeetings', params: { meetingId: params.meetingId } },
+      createdBy: params.createdBy,
+      sourceEntity: { entityType: 'LiveMeeting', entityId: params.meetingId },
+    });
+  }
 
   if (params.audienceType === 'SELECTED_USERS') {
     const userIds = params.targetUserIds || [];
@@ -328,5 +346,44 @@ export async function notifyMeetingAnnounced(params: {
     deepLink: { screen: 'LiveMeetings', params: { meetingId: params.meetingId } },
     createdBy: params.createdBy,
     sourceEntity: { entityType: 'LiveMeeting', entityId: params.meetingId },
+  });
+}
+
+export async function notifySocialReviewDecision(params: {
+  submissionId: string;
+  userId: Types.ObjectId;
+  taskTitle: string;
+  decision: 'APPROVED' | 'REJECTED' | 'RESUBMISSION_REQUESTED';
+  rewardPoints?: number;
+  reason?: string;
+}): Promise<void> {
+  const dedupeKey = `social-review:${params.submissionId}:${params.decision}:${Date.now().toString(36)}`;
+  if (params.decision === 'APPROVED') {
+    await createEventCampaignIdempotent({
+      dedupeKey,
+      title: 'Social Media Proof Approved',
+      body:
+        (params.rewardPoints || 0) > 0
+          ? `"${params.taskTitle}" approved! +${params.rewardPoints} Points credited to your wallet.`
+          : `"${params.taskTitle}" verification completed.`,
+      type: 'TASK_APPROVED',
+      audienceType: 'SINGLE_USER',
+      audienceFilter: { userIds: [params.userId] },
+      deepLink: { screen: 'SocialMedia' },
+      sourceEntity: { entityType: 'SocialMediaSubmission', entityId: params.submissionId },
+    });
+    return;
+  }
+
+  const isResubmit = params.decision === 'RESUBMISSION_REQUESTED';
+  await createEventCampaignIdempotent({
+    dedupeKey,
+    title: isResubmit ? 'Resubmission Requested (Social Task)' : 'Social Media Proof Rejected',
+    body: `"${params.taskTitle}": ${params.reason || 'Please review verifier feedback and upload clear proof.'}`,
+    type: 'TASK_REJECTED',
+    audienceType: 'SINGLE_USER',
+    audienceFilter: { userIds: [params.userId] },
+    deepLink: { screen: 'SocialMedia' },
+    sourceEntity: { entityType: 'SocialMediaSubmission', entityId: params.submissionId },
   });
 }

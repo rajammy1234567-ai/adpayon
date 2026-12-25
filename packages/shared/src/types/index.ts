@@ -37,6 +37,7 @@ export type TransactionType =
   | 'CHALLENGE_REWARD'
   | 'AD_VIEW'
   | 'QUIZ_REWARD'
+  | 'DAILY_ATTENDANCE'
   | 'DAILY_CHECKIN'
   | 'SCRATCH_CARD'
   | 'WITHDRAWAL_REQUEST'
@@ -51,6 +52,7 @@ export type SourceCategory =
   | 'REFERRALS'
   | 'CHALLENGES'
   | 'ENGAGEMENT'
+  | 'DAILY_ATTENDANCE'
   | 'SYSTEM'
   | 'WITHDRAWAL';
 
@@ -137,6 +139,10 @@ export interface LedgerTransactionItem {
   referenceId?: string;
   status: LedgerStatus;
   createdAt: string;
+  attendanceDate?: string;
+  dayOfCycle?: number;
+  currentStreak?: number;
+  rewardKind?: 'CASH' | 'PROMOTIONAL_POINTS';
 }
 
 export type ChallengeTaskType =
@@ -299,8 +305,14 @@ export interface Offer18Config {
   campaignId?: string;
   trackingUrlTemplate?: string;
   clickParamName?: string;
+  expectedEvent?: string;
   advertiserPayout?: number;
   advertiserCurrency?: string;
+  isIncentivizedAuthorized?: boolean;
+  allowedCountries?: string[];
+  allowedDevices?: string[];
+  dailyCap?: number;
+  totalCap?: number;
   status?: string;
   importedAt?: string;
 }
@@ -727,13 +739,17 @@ export interface DailyAttendanceDay {
 }
 
 export interface AttendanceStatusResponse {
+  enabled?: boolean;
   currentStreak: number;
   claimedToday: boolean;
   dayOfCycle: number;
   cycleDays: DailyAttendanceDay[];
   todayPoints: number;
   todayUsd: number;
+  totalCycleReward?: number;
   canClaim: boolean;
+  serverDateIst?: string;
+  nextResetAtIst?: string;
 }
 
 // ============================================================================

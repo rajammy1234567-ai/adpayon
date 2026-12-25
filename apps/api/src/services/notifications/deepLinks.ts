@@ -18,6 +18,12 @@ export const ALLOWLISTED_NOTIFICATION_SCREENS = [
   'ShoppingCashback',
   'MobileRecharge',
   'LiveMeetings',
+  'SocialMedia',
+  'BusinessPromotion',
+  'Academy',
+  'MarketingMaterials',
+  'FinancialCatalogue',
+  'HelpSupport',
 ] as const;
 
 export type AllowlistedNotificationScreen = (typeof ALLOWLISTED_NOTIFICATION_SCREENS)[number];

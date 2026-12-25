@@ -30,12 +30,23 @@ export async function getPublicAppConfig(_req: Request, res: Response): Promise<
     res.json({
       success: true,
       data: {
+        attendanceEnabled: config.attendanceEnabled !== false,
         attendanceRewards: config.attendanceRewards,
+        totalCycleReward: (config.attendanceRewards || []).reduce((sum, n) => sum + n, 0),
         coinsPerRupee: config.coinsPerRupee,
         coinsPer10Rupees: config.coinsPerRupee * 10,
         minWithdrawalCoins: config.minWithdrawalCoins,
         minWithdrawalRupees: Number((config.minWithdrawalCoins / config.coinsPerRupee).toFixed(2)),
         supportDetails: config.supportDetails,
+        featureFlags: {
+          socialMediaEnabled: config.featureFlags?.socialMediaEnabled ?? true,
+          businessPromotionEnabled: config.featureFlags?.businessPromotionEnabled ?? true,
+          academyEnabled: config.featureFlags?.academyEnabled ?? true,
+          marketingMaterialsEnabled: config.featureFlags?.marketingMaterialsEnabled ?? true,
+          financialCatalogueEnabled: config.featureFlags?.financialCatalogueEnabled ?? true,
+          liveMeetingsDownlineHostEnabled: config.featureFlags?.liveMeetingsDownlineHostEnabled ?? true,
+          scanDirectEnabled: false,
+        },
         version: config.version,
       },
     });
@@ -54,6 +65,7 @@ export async function adminGetAppConfig(_req: AuthenticatedRequest, res: Respons
 }
 
 const updateConfigSchema = z.object({
+  attendanceEnabled: z.boolean().optional(),
   attendanceRewards: z.array(z.number().int().min(0).max(100000)).length(7).optional(),
   minWithdrawalCoins: z.number().int().min(100).max(1000000).optional(),
   supportDetails: z
@@ -63,6 +75,16 @@ const updateConfigSchema = z.object({
       businessEmail: z.string().trim().email().max(100),
       timings: z.string().trim().min(3).max(150),
       officeAddress: z.string().trim().min(5).max(300),
+    })
+    .optional(),
+  featureFlags: z
+    .object({
+      socialMediaEnabled: z.boolean().optional(),
+      businessPromotionEnabled: z.boolean().optional(),
+      academyEnabled: z.boolean().optional(),
+      marketingMaterialsEnabled: z.boolean().optional(),
+      financialCatalogueEnabled: z.boolean().optional(),
+      liveMeetingsDownlineHostEnabled: z.boolean().optional(),
     })
     .optional(),
 });
@@ -79,9 +101,18 @@ export async function adminUpdateAppConfig(req: AuthenticatedRequest, res: Respo
 
   try {
     const updateDoc: any = { $inc: { version: 1 }, $set: {} };
+    if (parsed.data.attendanceEnabled !== undefined) updateDoc.$set.attendanceEnabled = parsed.data.attendanceEnabled;
     if (parsed.data.attendanceRewards) updateDoc.$set.attendanceRewards = parsed.data.attendanceRewards;
     if (parsed.data.minWithdrawalCoins !== undefined) updateDoc.$set.minWithdrawalCoins = parsed.data.minWithdrawalCoins;
     if (parsed.data.supportDetails) updateDoc.$set.supportDetails = parsed.data.supportDetails;
+    if (parsed.data.featureFlags) {
+      for (const [k, v] of Object.entries(parsed.data.featureFlags)) {
+        if (typeof v === 'boolean') {
+          updateDoc.$set[`featureFlags.${k}`] = v;
+        }
+      }
+      updateDoc.$set['featureFlags.scanDirectEnabled'] = false;
+    }
 
     const updated = await AppConfig.findOneAndUpdate(
       { key: 'global' },

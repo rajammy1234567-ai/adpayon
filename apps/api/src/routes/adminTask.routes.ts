@@ -21,8 +21,11 @@ import {
 
 export const adminTaskRouter = Router();
 
-// All admin task routes require strict ADMIN authentication
-adminTaskRouter.use('/admin', requireAdmin);
+// Scope strict ADMIN guard strictly to adminTaskRouter's own path prefixes
+adminTaskRouter.use(
+  ['/admin/metrics', '/admin/campaigns', '/admin/tasks', '/admin/audit-logs'],
+  requireAdmin
+);
 
 // Dashboard overview metrics
 adminTaskRouter.get('/admin/metrics', getAdminMetrics);

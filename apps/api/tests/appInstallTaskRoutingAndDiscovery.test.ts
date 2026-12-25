@@ -422,9 +422,15 @@ describe('Phase 10.5D/F: Android App Discovery & Conversion Status Test Suite', 
       },
     };
 
+    const originalFindTask = Task.findById;
     const originalFindOne = TaskAssignment.findOne;
     const originalEventCreate = TaskEvent.create;
 
+    mock.method(Task, 'findById', async () => ({
+      _id: new Types.ObjectId(dummyTaskId),
+      status: 'PUBLISHED',
+      dailyCapPerUser: 1,
+    }));
     mock.method(TaskAssignment, 'findOne', async () => mockAssignment);
     mock.method(TaskEvent, 'create', async (eventData: any) => {
       createdEvent = eventData;
@@ -466,6 +472,7 @@ describe('Phase 10.5D/F: Android App Discovery & Conversion Status Test Suite', 
       assert.equal(createdEvent.eventType, 'STORE_VISIT');
       assert.match(createdEvent.payload.note, /not reward verification evidence/);
     } finally {
+      Task.findById = originalFindTask;
       TaskAssignment.findOne = originalFindOne;
       TaskEvent.create = originalEventCreate;
     }

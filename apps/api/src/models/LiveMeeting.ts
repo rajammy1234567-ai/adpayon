@@ -2,11 +2,14 @@ import mongoose, { Document, Schema, Types } from 'mongoose';
 
 export type MeetingPlatform = 'GOOGLE_MEET' | 'ZOOM';
 export type MeetingStatus = 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'COMPLETED' | 'CANCELLED';
-export type MeetingAudienceType = 'ALL_USERS' | 'SELECTED_USERS';
+export type MeetingAudienceType = 'ALL_USERS' | 'SELECTED_USERS' | 'DOWNLINE';
+export type MeetingRecurrenceFrequency = 'NONE' | 'WEEKLY';
 
 export interface ILiveMeeting extends Document {
   title: string;
   description: string;
+  agenda?: string;
+  passcode?: string;
   platform: MeetingPlatform;
   meetingUrl: string;
   scheduledAt: Date;
@@ -14,6 +17,16 @@ export interface ILiveMeeting extends Document {
   status: MeetingStatus;
   audienceType: MeetingAudienceType;
   targetUserIds: Types.ObjectId[];
+  hostUserId?: Types.ObjectId | null;
+  hostName?: string;
+  attendanceCode?: string;
+  attendanceRewardPoints: number;
+  recurrence: {
+    frequency: MeetingRecurrenceFrequency;
+    seriesId?: string;
+    occurrenceNumber?: number;
+    totalOccurrences?: number;
+  };
   isPublished: boolean;
   publishedAt?: Date | null;
   cancelledAt?: Date | null;
@@ -35,6 +48,8 @@ const LiveMeetingSchema = new Schema<ILiveMeeting>(
   {
     title: { type: String, required: true, trim: true, maxlength: 140 },
     description: { type: String, default: '', trim: true, maxlength: 1000 },
+    agenda: { type: String, default: '', trim: true, maxlength: 2000 },
+    passcode: { type: String, default: '', trim: true, maxlength: 64 },
     platform: {
       type: String,
       enum: ['GOOGLE_MEET', 'ZOOM'],
@@ -51,10 +66,30 @@ const LiveMeetingSchema = new Schema<ILiveMeeting>(
     },
     audienceType: {
       type: String,
-      enum: ['ALL_USERS', 'SELECTED_USERS'],
+      enum: ['ALL_USERS', 'SELECTED_USERS', 'DOWNLINE'],
       default: 'ALL_USERS',
     },
     targetUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    hostUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    hostName: { type: String, trim: true, maxlength: 100, default: '' },
+    attendanceCode: { type: String, trim: true, uppercase: true, maxlength: 32, default: '' },
+    attendanceRewardPoints: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 50000,
+      validate: { validator: Number.isInteger, message: 'attendanceRewardPoints must be an integer' },
+    },
+    recurrence: {
+      frequency: {
+        type: String,
+        enum: ['NONE', 'WEEKLY'],
+        default: 'NONE',
+      },
+      seriesId: { type: String, trim: true, maxlength: 64 },
+      occurrenceNumber: { type: Number, min: 1 },
+      totalOccurrences: { type: Number, min: 1 },
+    },
     isPublished: { type: Boolean, default: false, index: true },
     publishedAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },

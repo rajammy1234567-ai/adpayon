@@ -11,137 +11,106 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
+import { Globe } from 'lucide-react-native';
+import { AdpayonLogo } from '../../components/ui/AdpayonLogo';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { THEME } from '../../constants/theme';
 import { RootStackParamList } from '../../navigation/types';
-import { useAuthStore } from '../../store/authStore';
-import { loginApi, sendOtpApi, enrollClientDemoApi } from '../../services/api/auth.api';
+import { useSettingsStore } from '../../store/settingsStore';
+import { sendOtpApi } from '../../services/api/auth.api';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OTPLogin'>;
 
+function isAuthPurposeUnsupportedError(err: any): boolean {
+  if (err?.code !== 'VALIDATION_ERROR') return false;
+  const serialized = JSON.stringify(err?.details || err?.message || '');
+  return /purpose|AUTH/i.test(serialized);
+}
+
 export const OTPLoginScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
-  const { setAuthSession } = useAuthStore();
+  const { language, setLanguage } = useSettingsStore();
   const isProduction = process.env.EXPO_PUBLIC_APP_ENV === 'production';
-  const [loginMode, setLoginMode] = useState<'mobile' | 'demo'>('mobile');
+
   const [mobile, setMobile] = useState('');
-  const [demoId, setDemoId] = useState('client.demo@adpayon.test');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
   const [isOtpLoading, setIsOtpLoading] = useState(false);
-  const [isDemoEnrolling, setIsDemoEnrolling] = useState(false);
-  const [errors, setErrors] = useState<{ mobile?: string; password?: string; general?: string }>({});
+  const [errors, setErrors] = useState<{ mobile?: string; general?: string }>({});
 
-  const handleTryClientDemo = async () => {
-    setIsDemoEnrolling(true);
-    setErrors({});
-    try {
-      const res = await enrollClientDemoApi();
-      if (res.success && res.data) {
-        navigation.navigate('OTPVerify', {
-          mobile: res.data.mobile,
-          mode: 'SIGNUP',
-          testOtp: res.data.testOtp,
-        });
-      }
-    } catch (err: any) {
-      setErrors({
-        general: err.message || 'Client demo review mode unavailable. Please contact the administrator.',
-      });
-    } finally {
-      setIsDemoEnrolling(false);
+  const handleMobileChange = (text: string) => {
+    const digitsOnly = text.replace(/\D/g, '').slice(0, 10);
+    setMobile(digitsOnly);
+    if (errors.mobile || errors.general) {
+      setErrors({});
     }
   };
 
-  const validate = () => {
-    const err: { mobile?: string; password?: string } = {};
-    if (loginMode === 'mobile') {
-      if (!/^[6-9]\d{9}$/.test(mobile.trim())) {
-        err.mobile = 'Enter a valid 10-digit Indian mobile number';
-      }
-    } else {
-      if (!demoId.trim() || !demoId.includes('@')) {
-        err.mobile = 'Enter a valid demo login ID';
-      }
-    }
-    if (!password || password.length < 6) {
-      err.password = 'Password must be at least 6 characters';
-    }
-    setErrors(err);
-    return Object.keys(err).length === 0;
-  };
-
-  const handlePasswordLogin = async () => {
-    if (!validate()) return;
-    setIsLoading(true);
-    setErrors({});
-
-    try {
-      const payload =
-        loginMode === 'mobile'
-          ? { mobile: mobile.trim(), password }
-          : { loginId: demoId.trim(), password };
-
-      const response = await loginApi(payload);
-
-      if (response.success && response.data?.tokens && response.data?.user) {
-        // Securely establish authenticated session (declaratively transitions RootNavigator to MainTabs)
-        await setAuthSession(response.data.user, response.data.tokens);
-      }
-    } catch (err: any) {
-      if (err.code === 'PENDING_VERIFICATION') {
-        // Account needs phone verification before first password login; redirect to OTP verify
-        navigation.navigate('OTPVerify', {
-          mobile: mobile.trim(),
-          mode: 'SIGNUP',
-        });
-      } else if (err.code === 'INVALID_CREDENTIALS') {
-        setErrors({ general: 'Invalid credentials. Please verify your ID and password.' });
-      } else if (err.code === 'ACCOUNT_SUSPENDED') {
-        setErrors({ general: err.message || 'Account is suspended. Please contact support.' });
-      } else {
-        setErrors({ general: err.message || 'Login failed. Please verify credentials.' });
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleRequestOtp = async () => {
-    if (!/^[6-9]\d{9}$/.test(mobile.trim())) {
-      setErrors({ mobile: 'Enter a valid 10-digit mobile number' });
+  const handleGetOtp = async () => {
+    const trimmed = mobile.trim();
+    if (!/^[6-9]\d{9}$/.test(trimmed)) {
+      setErrors({ mobile: 'Enter a valid 10-digit Indian mobile number' });
       return;
     }
+
     setIsOtpLoading(true);
     setErrors({});
 
     try {
-      const res = await sendOtpApi({
-        mobile: mobile.trim(),
-        purpose: 'LOGIN',
-      });
+      let mode: 'AUTH' | 'LOGIN' = 'AUTH';
+      let res;
+      try {
+        res = await sendOtpApi({
+          mobile: trimmed,
+          purpose: 'AUTH',
+        });
+      } catch (err: any) {
+        if (!isAuthPurposeUnsupportedError(err)) {
+          throw err;
+        }
+        // Compatibility fallback for currently deployed backend pre-AUTH schema
+        mode = 'LOGIN';
+        res = await sendOtpApi({
+          mobile: trimmed,
+          purpose: 'LOGIN',
+        });
+      }
+
+      if (!res?.success) {
+        setErrors({
+          general: res?.message || 'Unable to send OTP. Please try again later.',
+        });
+        return;
+      }
+
       navigation.navigate('OTPVerify', {
-        mobile: mobile.trim(),
-        mode: 'LOGIN',
-        testOtp: res.data?.testOtp,
+        mobile: trimmed,
+        mode,
+        testOtp: isProduction ? undefined : res.data?.testOtp,
         requestId: res.data?.requestId,
-        cooldownSeconds: res.data?.cooldownSeconds,
+        cooldownSeconds: res.data?.cooldownSeconds ?? 60,
       });
     } catch (err: any) {
       if (
         err.code === 'OTP_COOLDOWN_ACTIVE' ||
         err.code === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
         err.code === 'OTP_DAILY_LIMIT_EXCEEDED' ||
-        err.code === 'OTP_RATE_LIMIT_EXCEEDED'
+        err.code === 'OTP_RATE_LIMIT_EXCEEDED' ||
+        err.code === 'OTP_IN_FLIGHT'
       ) {
-        setErrors({ general: err.message || 'Too many OTP requests. Please wait before trying again.' });
+        setErrors({
+          general: err.message || 'Too many OTP requests. Please wait before trying again.',
+        });
       } else if (err.code === 'SMS_PROVIDER_UNAVAILABLE' || err.code === 'OTP_DISPATCH_FAILED') {
-        setErrors({ general: 'SMS provider is temporarily unavailable. Please try again shortly.' });
+        setErrors({
+          general:
+            err.message ||
+            'OTP service is currently unavailable. Please try again later.',
+        });
       } else {
-        setErrors({ general: err.message || 'Failed to dispatch login OTP. Please check your connection.' });
+        setErrors({
+          general: err.message || 'Unable to send OTP. Please check your connection and try again.',
+        });
       }
     } finally {
       setIsOtpLoading(false);
@@ -155,176 +124,81 @@ export const OTPLoginScreen: React.FC<Props> = ({ navigation }) => {
         style={styles.keyboardView}
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.iconCircle}>
-              <Text style={styles.iconEmoji}>🔐</Text>
-            </View>
-            <Text style={styles.title}>{t('auth.welcome')}</Text>
-            <Text style={styles.subtitle}>{t('auth.loginSubtitle')}</Text>
+          {/* Compact Language Toggle */}
+          <View style={styles.topBar}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => setLanguage(language === 'en' ? 'hi' : 'en')}
+              style={styles.langBadge}
+            >
+              <Globe size={13} color={THEME.colors.primaryDark} />
+              <Text style={styles.langText}>
+                {language === 'en' ? 'हिन्दी' : 'English'}
+              </Text>
+            </TouchableOpacity>
           </View>
 
-          {/* Try Client Demo Banner (Client Staging Review Flow only - strictly hidden in Production) */}
-          {!isProduction && (
-            <View style={styles.clientDemoCard}>
-              <View style={styles.clientDemoHeaderRow}>
-                <View style={styles.clientDemoBadge}>
-                  <Text style={styles.clientDemoBadgeText}>CLIENT STAGING REVIEW</Text>
+          {/* Centered Brand + Single Mobile Input */}
+          <View style={styles.centerBlock}>
+            <AdpayonLogo
+              size="lg"
+              showTagline
+              tagline="Enter your mobile number to continue"
+              style={styles.logoBlock}
+            />
+
+            <Card variant="elevated" style={styles.card}>
+              {errors.general ? (
+                <View style={styles.errorBanner}>
+                  <Text style={styles.errorBannerText}>{errors.general}</Text>
                 </View>
-                <Text style={styles.clientDemoNoSms}>No SMS Required</Text>
-              </View>
-              <Text style={styles.clientDemoTitle}>Explore as Client Reviewer</Text>
-              <Text style={styles.clientDemoDesc}>
-                Instant access with an in-app test verification code. Test full app features without SMS gateway setup.
-              </Text>
-              <Button
-                title={isDemoEnrolling ? 'Creating Review Session...' : '⚡ Try Client Demo'}
-                onPress={handleTryClientDemo}
-                variant="primary"
-                size="md"
-                isLoading={isDemoEnrolling}
-                style={styles.clientDemoBtn}
-              />
-            </View>
-          )}
+              ) : null}
 
-          {/* Form Card */}
-          <Card variant="elevated" style={styles.card}>
-            {/* Segmented Selector: Mobile vs Staging Demo (Staging only) */}
-            {!isProduction && (
-              <View style={styles.segmentContainer}>
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  style={[styles.segmentBtn, loginMode === 'mobile' && styles.segmentBtnActive]}
-                  onPress={() => {
-                    setLoginMode('mobile');
-                    setErrors({});
-                  }}
-                >
-                  <Text style={[styles.segmentText, loginMode === 'mobile' && styles.segmentTextActive]}>
-                    Mobile Number
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  style={[styles.segmentBtn, loginMode === 'demo' && styles.segmentBtnActive]}
-                  onPress={() => {
-                    setLoginMode('demo');
-                    setErrors({});
-                  }}
-                >
-                  <Text style={[styles.segmentText, loginMode === 'demo' && styles.segmentTextActive]}>
-                    Demo Login
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {errors.general ? (
-              <View style={styles.errorBanner}>
-                <Text style={styles.errorBannerText}>{errors.general}</Text>
-              </View>
-            ) : null}
-
-            {loginMode === 'mobile' ? (
               <Input
                 label={t('auth.mobileNumber')}
-                placeholder={t('auth.mobilePlaceholder')}
+                placeholder="98765 43210"
                 keyboardType="phone-pad"
                 maxLength={10}
                 value={mobile}
-                onChangeText={(text) => {
-                  setMobile(text);
-                  if (errors.mobile || errors.general) {
-                    setErrors({ ...errors, mobile: undefined, general: undefined });
-                  }
-                }}
+                onChangeText={handleMobileChange}
                 error={errors.mobile}
-                leftIcon={<Text style={styles.prefix}>+91</Text>}
-              />
-            ) : (
-              <Input
-                label="Staging Demo ID"
-                placeholder="client.demo@adpayon.test"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                value={demoId}
-                onChangeText={(text) => {
-                  setDemoId(text);
-                  if (errors.mobile || errors.general) {
-                    setErrors({ ...errors, mobile: undefined, general: undefined });
-                  }
-                }}
-                error={errors.mobile}
-                leftIcon={<Text style={styles.prefix}>✉️</Text>}
-              />
-            )}
-
-            <Input
-              label={t('auth.password')}
-              placeholder={t('auth.passwordPlaceholder')}
-              secureTextEntry={!showPassword}
-              value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                if (errors.password || errors.general) {
-                  setErrors({ ...errors, password: undefined, general: undefined });
+                returnKeyType="done"
+                onSubmitEditing={handleGetOtp}
+                leftIcon={
+                  <View style={styles.countryBadge}>
+                    <Text style={styles.prefix}>+91</Text>
+                  </View>
                 }
-              }}
-              error={errors.password}
-              rightIcon={
-                <Text style={styles.eyeIcon}>{showPassword ? '👁️' : '👁️‍🗨️'}</Text>
-              }
-              onRightIconPress={() => setShowPassword(!showPassword)}
-            />
+              />
 
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => navigation.navigate('ForgotPassword')}
-              style={styles.forgotBtn}
-            >
-              <Text style={styles.forgotText}>{t('auth.forgotPassword')}</Text>
-            </TouchableOpacity>
+              <Button
+                title="Get OTP"
+                onPress={handleGetOtp}
+                variant="primary"
+                size="lg"
+                isLoading={isOtpLoading}
+                disabled={mobile.length !== 10}
+                style={styles.submitBtn}
+              />
 
-            <Button
-              title={loginMode === 'demo' ? 'Sign In as Reviewer' : t('auth.login')}
-              onPress={handlePasswordLogin}
-              variant="primary"
-              size="lg"
-              isLoading={isLoading}
-              style={styles.submitBtn}
-            />
-
-            {loginMode === 'mobile' && (
-              <>
-                <View style={styles.dividerRow}>
-                  <View style={styles.divider} />
-                  <Text style={styles.dividerText}>OR</Text>
-                  <View style={styles.divider} />
-                </View>
-
-                <Button
-                  title="Sign in with Quick OTP"
-                  onPress={handleRequestOtp}
-                  variant="secondary"
-                  size="md"
-                  isLoading={isOtpLoading}
-                />
-              </>
-            )}
-          </Card>
-
-          {/* Register Link */}
-          <View style={styles.footerRow}>
-            <Text style={styles.footerText}>{t('auth.dontHaveAccount')}</Text>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => navigation.navigate('Signup')}
-            >
-              <Text style={styles.footerLink}> {t('auth.signup')}</Text>
-            </TouchableOpacity>
+              <Text style={styles.helperNote}>
+                A 6-digit verification code will be sent via SMS.
+              </Text>
+            </Card>
           </View>
+
+          {/* Separate Internal Staging Access (strictly hidden in Production) */}
+          {!isProduction ? (
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => navigation.navigate('StagingReviewer')}
+              style={styles.stagingLinkBtn}
+            >
+              <Text style={styles.stagingLinkText}>Internal Staging Reviewer Access</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.footerSpacer} />
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -340,124 +214,47 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scroll: {
-    padding: THEME.spacing.lg,
+    paddingHorizontal: THEME.spacing.lg,
+    paddingVertical: THEME.spacing.md,
     flexGrow: 1,
-    justifyContent: 'center',
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  clientDemoCard: {
-    backgroundColor: 'rgba(245, 158, 11, 0.08)',
-    borderWidth: 1.5,
-    borderColor: THEME.colors.gold,
-    borderRadius: THEME.borderRadius.lg,
-    padding: THEME.spacing.md,
-    marginBottom: 20,
-  },
-  clientDemoHeaderRow: {
-    flexDirection: 'row',
     justifyContent: 'space-between',
+  },
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
     alignItems: 'center',
-    marginBottom: 8,
   },
-  clientDemoBadge: {
-    backgroundColor: THEME.colors.gold,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
+  langBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: THEME.colors.primarySubtle,
+    borderWidth: 1,
+    borderColor: THEME.glass.border,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: THEME.borderRadius.full,
   },
-  clientDemoBadgeText: {
-    color: '#000000',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  clientDemoNoSms: {
-    color: THEME.colors.emerald,
-    fontSize: 11,
+  langText: {
+    color: THEME.colors.primaryDark,
+    fontSize: 12,
     fontWeight: '700',
   },
-  clientDemoTitle: {
-    color: THEME.colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
-    marginBottom: 4,
-  },
-  clientDemoDesc: {
-    color: THEME.colors.textSecondary,
-    fontSize: 12,
-    lineHeight: 16,
-    marginBottom: 12,
-  },
-  clientDemoBtn: {
-    width: '100%',
-  },
-  iconCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: THEME.colors.surfaceSubtle,
-    borderWidth: 1.5,
-    borderColor: THEME.colors.emerald,
+  centerBlock: {
+    flex: 1,
     justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
+    paddingVertical: THEME.spacing.md,
   },
-  iconEmoji: {
-    fontSize: 32,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: THEME.colors.textPrimary,
-    letterSpacing: 0.3,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: THEME.colors.textSecondary,
-    marginTop: 6,
-    textAlign: 'center',
+  logoBlock: {
+    marginBottom: 22,
   },
   card: {
     padding: THEME.spacing.xl,
-  },
-  segmentContainer: {
-    flexDirection: 'row',
-    backgroundColor: THEME.colors.surfaceSubtle,
-    borderRadius: THEME.borderRadius.md,
-    padding: 4,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: THEME.colors.border,
-  },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: THEME.borderRadius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentBtnActive: {
-    backgroundColor: THEME.colors.emerald,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 1.5,
-    elevation: 2,
-  },
-  segmentText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: THEME.colors.textSecondary,
-  },
-  segmentTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '800',
+    borderRadius: THEME.borderRadius.xl,
+    borderColor: THEME.glass.borderStrong,
   },
   errorBanner: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    backgroundColor: THEME.colors.dangerGlow,
     borderWidth: 1,
     borderColor: THEME.colors.danger,
     borderRadius: THEME.borderRadius.md,
@@ -470,57 +267,40 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
+  countryBadge: {
+    backgroundColor: THEME.colors.primarySubtle,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: THEME.borderRadius.sm,
+    borderWidth: 1,
+    borderColor: THEME.glass.border,
+  },
   prefix: {
-    color: THEME.colors.emerald,
+    color: THEME.colors.primaryDark,
     fontWeight: '800',
-    fontSize: 15,
-    marginRight: 6,
-  },
-  eyeIcon: {
-    fontSize: 18,
-  },
-  forgotBtn: {
-    alignSelf: 'flex-end',
-    marginBottom: 20,
-    marginTop: -4,
-  },
-  forgotText: {
-    color: THEME.colors.emerald,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 14,
   },
   submitBtn: {
-    marginBottom: 16,
+    marginTop: 2,
   },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 16,
+  helperNote: {
+    marginTop: 12,
+    fontSize: 12,
+    color: THEME.colors.textMuted,
+    textAlign: 'center',
   },
-  divider: {
-    flex: 1,
-    height: 1,
-    backgroundColor: THEME.colors.border,
+  stagingLinkBtn: {
+    alignSelf: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
   },
-  dividerText: {
+  stagingLinkText: {
     color: THEME.colors.textMuted,
     fontSize: 12,
-    fontWeight: '700',
-    marginHorizontal: 12,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 28,
-  },
-  footerText: {
-    color: THEME.colors.textSecondary,
-    fontSize: 14,
-  },
-  footerLink: {
-    color: THEME.colors.emerald,
-    fontSize: 14,
-    fontWeight: '800',
+  footerSpacer: {
+    height: 16,
   },
 });

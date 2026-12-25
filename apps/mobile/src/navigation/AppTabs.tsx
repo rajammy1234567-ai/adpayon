@@ -47,10 +47,10 @@ const TAB_CONFIG: Record<keyof MainTabParamList, TabConfig> = {
   },
 };
 
-const CustomTabBar: React.FC<BottomTabBarProps> = ({ state, descriptors, navigation }) => {
+const CustomTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) => {
   const insets = useSafeAreaInsets();
   const reduceTransparency = useReduceTransparency();
-  const bottomPadding = Math.max(insets.bottom, 6);
+  const bottomPadding = Math.max(insets.bottom, 8);
 
   if (typeof window !== 'undefined') {
     (window as any).__tabNavigation = navigation;
@@ -62,7 +62,7 @@ const CustomTabBar: React.FC<BottomTabBarProps> = ({ state, descriptors, navigat
         styles.tabBarWrapper,
         {
           paddingBottom: bottomPadding,
-          backgroundColor: reduceTransparency ? '#FFFFFF' : 'rgba(255, 255, 255, 0.90)',
+          backgroundColor: reduceTransparency ? '#FFFFFF' : 'rgba(255, 255, 255, 0.96)',
         },
       ]}
     >
@@ -176,19 +176,15 @@ export const AppTabs: React.FC = () => {
 
 const styles = StyleSheet.create({
   tabBarWrapper: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderTopWidth: 1.5,
     borderTopColor: THEME.glass.borderStrong,
     shadowColor: '#5B21B6',
-    shadowOffset: { width: 0, height: -5 },
-    shadowOpacity: 0.09,
-    shadowRadius: 16,
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
     elevation: 10,
-    zIndex: 100,
+    overflow: 'visible',
   },
   tabBarContainer: {
     flexDirection: 'row',

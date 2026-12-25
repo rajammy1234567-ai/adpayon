@@ -15,6 +15,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Clock, ExternalLink, Flame, Sparkles, UploadCloud } from 'lucide-react-native';
 import { Offer } from '@adpayon/shared';
 import { getOffersApi } from '../../services/api/offer.api';
+import { resolveBannerMediaUrl } from '../../services/api/features.api';
 import { RootStackParamList } from '../../navigation/types';
 
 export const HomeOffersSection: React.FC = () => {
@@ -22,30 +23,21 @@ export const HomeOffersSection: React.FC = () => {
   const [offers, setOffers] = useState<Offer[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Fallback demo offers matching the video if backend offers are empty
   const defaultOffers: Partial<Offer>[] = [
     {
-      id: 'demo-paytm',
-      title: 'Paytm App Install + पहला UPI Payment',
-      description: 'Paytm install करें और ₹1 का पहला UPI payment करें',
-      rewardPoints: 5000,
-      completionConditions: { targetUrl: 'https://paytm.com' } as any,
+      id: 'demo-onboarding-1',
+      title: '[DEMO] App Discovery & Tutorial Walkthrough',
+      description: 'Sample partner task preview (no cash reward until live partner campaign is published)',
+      rewardPoints: 0,
+      completionConditions: { targetUrl: 'https://adpayon.in' } as any,
       content: { logoUrl: '' } as any,
     },
     {
-      id: 'demo-phonepe',
-      title: 'PhonePe पहला Transaction',
-      description: 'PhonePe पर पहला UPI transaction करें, ₹30 पाएं',
-      rewardPoints: 3000,
-      completionConditions: { targetUrl: 'https://phonepe.com' } as any,
-      content: { logoUrl: '' } as any,
-    },
-    {
-      id: 'demo-dream11',
-      title: 'Dream11 / MPL Install करें',
-      description: 'App install करके register करें, ₹20 पाएं',
-      rewardPoints: 2000,
-      completionConditions: { targetUrl: 'https://dream11.com' } as any,
+      id: 'demo-onboarding-2',
+      title: '[DEMO] Brand Awareness Task Preview',
+      description: 'Preview how verified partner tasks appear once approved by ADPAYON Admin',
+      rewardPoints: 0,
+      completionConditions: { targetUrl: 'https://adpayon.in' } as any,
       content: { logoUrl: '' } as any,
     },
   ];
@@ -122,7 +114,7 @@ export const HomeOffersSection: React.FC = () => {
 
           const daysToReward = idx === 0 ? '3 दिन में' : idx === 1 ? '3 दिन में' : '2 दिन में';
 
-          const logoUri = offer.content?.logoUrl || offer.bannerUrl || offer.images?.[0];
+          const logoUri = resolveBannerMediaUrl(offer.content?.logoUrl || offer.bannerUrl || offer.images?.[0]);
 
           return (
             <Pressable
@@ -161,11 +153,11 @@ export const HomeOffersSection: React.FC = () => {
                     )}
                   </View>
 
-                  <Text style={styles.offerTitle} numberOfLines={1}>
+                  <Text style={styles.offerTitle} numberOfLines={2}>
                     {offer.title}
                   </Text>
-                  <Text style={styles.offerDesc} numberOfLines={1}>
-                    {offer.description || 'Install karein aur reward paayein'}
+                  <Text style={styles.offerDesc} numberOfLines={2}>
+                    {offer.description || 'Complete verified partner steps to unlock points'}
                   </Text>
                 </View>
               </View>

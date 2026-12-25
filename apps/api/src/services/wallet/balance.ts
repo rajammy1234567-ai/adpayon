@@ -23,20 +23,24 @@ export function ledgerBalance(entries: BalanceEntry[]) {
   let paidPoints = 0;
 
   for (const e of entries) {
-    const pts = Math.abs(
+    const rawPts =
       e.pointsEquivalent !== undefined && e.pointsEquivalent !== 0
         ? e.pointsEquivalent
-        : (e.metadata?.points ? Number(e.metadata.points) : 0)
-    );
+        : (e.metadata?.points ? Number(e.metadata.points) : 0);
+    const pts = Math.abs(rawPts);
 
     if (e.status === 'CONFIRMED') {
-      if (
-        ['REFERRAL_COMMISSION', 'ADMIN_ADJUSTMENT'].includes(e.entryType) ||
-        (e.entryType === 'TASK_REWARD' && e.metadata?.rewardPolicy === 'REDEEMABLE_V1')
+      if (e.entryType === 'ADMIN_ADJUSTMENT') {
+        creditsPaise += e.amountPaise;
+        earnedPoints += rawPts;
+      } else if (
+        e.entryType === 'REFERRAL_COMMISSION' ||
+        (['TASK_REWARD', 'DAILY_ATTENDANCE'].includes(e.entryType) &&
+          e.metadata?.rewardPolicy === 'REDEEMABLE_V1')
       ) {
         creditsPaise += e.amountPaise;
         earnedPoints += pts;
-      } else if (e.entryType === 'TASK_REWARD') {
+      } else if (e.entryType === 'TASK_REWARD' || e.entryType === 'DAILY_ATTENDANCE') {
         promoPoints += Math.max(0, e.pointsEquivalent || 0);
       } else if (e.entryType === 'WITHDRAWAL_PAID') {
         paidPaise += Math.abs(e.amountPaise);

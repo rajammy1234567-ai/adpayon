@@ -515,7 +515,7 @@ describe('Admin Task Engine & Verification Integration Tests', () => {
     assert.equal(res.status, 200);
     const body = (await res.json()) as any;
     assert.equal(body.success, true);
-    assert.equal(body.data.completion.status, 'VERIFIED');
+    assert.equal(body.data.completion.status, 'PENDING_REVIEW');
     assert.equal(body.data.completion.rewardPoints, 250);
 
     const completionId = body.data.completion.id;
@@ -1079,7 +1079,7 @@ describe('Admin Task Engine & Verification Integration Tests', () => {
     assert.equal(verifyRes.status, 200);
     const verifyBody = (await verifyRes.json()) as any;
     assert.equal(verifyBody.success, true);
-    assert.equal(verifyBody.data.completion.status, 'VERIFIED');
+    assert.equal(verifyBody.data.completion.status, 'PENDING_REVIEW');
     tracker.trackCompletion(verifyBody.data.completion.id);
 
     // Check evidence record stored telemetry
@@ -1200,7 +1200,7 @@ describe('Admin Task Engine & Verification Integration Tests', () => {
     assert.equal(verifyRes.status, 200);
     const verifyBody = (await verifyRes.json()) as any;
     assert.equal(verifyBody.success, true);
-    assert.equal(verifyBody.data.completion.status, 'VERIFIED');
+    assert.equal(verifyBody.data.completion.status, 'PENDING_REVIEW');
     tracker.trackCompletion(verifyBody.data.completion.id);
   });
 

@@ -21,12 +21,16 @@ export async function getAttendanceStatusApi(): Promise<AttendanceStatusResponse
 }
 
 export async function claimAttendanceApi(): Promise<{
+  recordId?: string;
   message: string;
   currentStreak: number;
   dayOfCycle: number;
   pointsAwarded: number;
   usdValue: number;
+  status?: string;
   claimedToday: boolean;
+  attendanceDate?: string;
+  ledgerEntryId?: string;
 }> {
   const res = await apiClient<{ success: boolean; data: any }>('/attendance/check-in', {
     method: 'POST',
@@ -39,12 +43,16 @@ import { API_BASE_URL } from './config';
 
 // Banners
 export function resolveBannerMediaUrl(url?: string): string {
-  if (!url) return '';
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
-    return url;
-  }
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return '';
   const origin = API_BASE_URL.replace(/\/api\/?$/, '');
-  return `${origin}${url.startsWith('/') ? '' : '/'}${url}`;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(\/|$)/i.test(trimmed)) {
+    return trimmed.replace(/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?/i, origin);
+  }
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+  return `${origin}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
 }
 
 export async function getSponsoredBannersApi(placement?: string): Promise<SponsoredBannerItem[]> {

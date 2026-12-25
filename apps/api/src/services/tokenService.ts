@@ -18,7 +18,43 @@ export interface SessionResult {
 
 const JWT_ISSUER = 'adpayon-api';
 const ACCESS_TOKEN_EXPIRY = '15m'; // 15 minutes
+const REGISTRATION_TOKEN_EXPIRY = '15m'; // 15 minutes
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
+/**
+ * Signs a short-lived registration completion token after OTP verification for new users.
+ */
+export function generateRegistrationToken(mobile: string): string {
+  return jwt.sign(
+    { mobile, purpose: 'OTP_COMPLETE_REGISTRATION', jti: crypto.randomUUID() },
+    env.JWT_ACCESS_SECRET,
+    {
+      algorithm: 'HS256',
+      expiresIn: REGISTRATION_TOKEN_EXPIRY,
+      issuer: JWT_ISSUER,
+      subject: mobile,
+    }
+  );
+}
+
+/**
+ * Verifies a registration completion token and returns the verified mobile number.
+ */
+export function verifyRegistrationToken(token: string): { mobile: string } | null {
+  try {
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET, {
+      algorithms: ['HS256'],
+      issuer: JWT_ISSUER,
+    }) as { mobile?: string; purpose?: string; sub?: string };
+
+    if (decoded.purpose !== 'OTP_COMPLETE_REGISTRATION' || !decoded.mobile || decoded.sub !== decoded.mobile) {
+      return null;
+    }
+    return { mobile: decoded.mobile };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Signs a short-lived access JWT token.

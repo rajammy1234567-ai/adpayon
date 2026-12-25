@@ -2,6 +2,7 @@ import { Schema, model, Document, Types } from 'mongoose';
 
 export type LedgerEntryType =
   | 'TASK_REWARD'
+  | 'DAILY_ATTENDANCE'
   | 'REFERRAL_COMMISSION'
   | 'WITHDRAWAL_HOLD'
   | 'WITHDRAWAL_PAID'
@@ -40,6 +41,7 @@ const walletLedgerEntrySchema = new Schema<IWalletLedgerEntry>(
       type: String,
       enum: [
         'TASK_REWARD',
+        'DAILY_ATTENDANCE',
         'REFERRAL_COMMISSION',
         'WITHDRAWAL_HOLD',
         'WITHDRAWAL_PAID',

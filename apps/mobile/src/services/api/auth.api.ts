@@ -62,7 +62,7 @@ export interface DemoEnrollResponse {
 
 export interface SendOtpPayload {
   mobile: string;
-  purpose: 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET';
+  purpose: 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET' | 'AUTH';
 }
 
 export interface SendOtpResponse {
@@ -79,8 +79,28 @@ export interface SendOtpResponse {
 export interface VerifyOtpPayload {
   mobile: string;
   otp: string;
-  purpose: 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET';
+  purpose: 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET' | 'AUTH';
   requestId?: string;
+}
+
+export interface VerifyOtpResponse {
+  success: boolean;
+  message: string;
+  data: {
+    isNewUser?: boolean;
+    mobile?: string;
+    registrationToken?: string;
+    existingName?: string;
+    tokens?: AuthTokens;
+    user?: BackendUser;
+  };
+}
+
+export interface CompleteOtpRegistrationPayload {
+  registrationToken: string;
+  name: string;
+  sponsorReferralCode?: string;
+  acceptTerms: boolean;
 }
 
 export interface ResetPasswordPayload {
@@ -178,8 +198,18 @@ export async function sendOtpApi(payload: SendOtpPayload): Promise<SendOtpRespon
   });
 }
 
-export async function verifyOtpApi(payload: VerifyOtpPayload): Promise<AuthSessionResponse> {
-  return apiClient<AuthSessionResponse>('/auth/otp/verify', {
+export async function verifyOtpApi(payload: VerifyOtpPayload): Promise<VerifyOtpResponse> {
+  return apiClient<VerifyOtpResponse>('/auth/otp/verify', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    requiresAuth: false,
+  });
+}
+
+export async function completeOtpRegistrationApi(
+  payload: CompleteOtpRegistrationPayload
+): Promise<AuthSessionResponse> {
+  return apiClient<AuthSessionResponse>('/auth/otp/complete-registration', {
     method: 'POST',
     body: JSON.stringify(payload),
     requiresAuth: false,

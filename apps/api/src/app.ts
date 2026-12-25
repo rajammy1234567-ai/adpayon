@@ -32,6 +32,11 @@ import { notificationRouter } from './routes/notification.routes';
 import { advertiserRouter } from './routes/advertiser.routes';
 import { rechargeRouter } from './routes/recharge.routes';
 import { meetingRouter } from './routes/meeting.routes';
+import { socialMediaRouter } from './routes/socialMedia.routes';
+import { businessPromotionRouter } from './routes/businessPromotion.routes';
+import { academyRouter } from './routes/academy.routes';
+import { marketingMaterialRouter } from './routes/marketingMaterial.routes';
+import { supportAndFinancialRouter } from './routes/supportAndFinancial.routes';
 import { notFoundHandler } from './middleware/notFound';
 import { errorHandler } from './middleware/errorHandler';
 
@@ -130,6 +135,11 @@ export function createApp(): Application {
   app.use('/api', advertiserRouter);
   app.use('/api', rechargeRouter);
   app.use('/api', meetingRouter);
+  app.use('/api', socialMediaRouter);
+  app.use('/api', businessPromotionRouter);
+  app.use('/api', academyRouter);
+  app.use('/api', marketingMaterialRouter);
+  app.use('/api', supportAndFinancialRouter);
   app.use('/', privacyRouter);
   app.use('/', referralLinkRouter);
 

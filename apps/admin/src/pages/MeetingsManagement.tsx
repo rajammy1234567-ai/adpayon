@@ -20,14 +20,21 @@ interface MeetingItem {
   id: string;
   title: string;
   description: string;
+  agenda?: string;
+  passcode?: string;
   platform: 'GOOGLE_MEET' | 'ZOOM';
   meetingUrl: string;
   scheduledAt: string;
   durationMinutes: number;
   status: 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'COMPLETED' | 'CANCELLED';
   displayStatus: 'LIVE' | 'UPCOMING' | 'EXPIRED' | 'CANCELLED' | 'COMPLETED';
-  audienceType: 'ALL_USERS' | 'SELECTED_USERS';
+  audienceType: 'ALL_USERS' | 'SELECTED_USERS' | 'DOWNLINE';
   targetUserIds: string[];
+  hostUserId?: string | null;
+  hostName?: string;
+  attendanceCode?: string;
+  attendanceRewardPoints?: number;
+  recurrence?: { frequency: 'NONE' | 'WEEKLY'; occurrenceNumber?: number; totalOccurrences?: number };
   isPublished: boolean;
   lastAnnouncedAt?: string | null;
 }
@@ -52,12 +59,19 @@ export const MeetingsManagement: React.FC = () => {
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [agenda, setAgenda] = useState('');
+  const [passcode, setPasscode] = useState('');
   const [platform, setPlatform] = useState<'GOOGLE_MEET' | 'ZOOM'>('GOOGLE_MEET');
   const [meetingUrl, setMeetingUrl] = useState('');
   const [scheduledAt, setScheduledAt] = useState(toLocalDateTimeInput());
   const [durationMinutes, setDurationMinutes] = useState('60');
-  const [audienceType, setAudienceType] = useState<'ALL_USERS' | 'SELECTED_USERS'>('ALL_USERS');
+  const [audienceType, setAudienceType] = useState<'ALL_USERS' | 'SELECTED_USERS' | 'DOWNLINE'>('ALL_USERS');
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [hostUserId, setHostUserId] = useState<string>('');
+  const [attendanceCode, setAttendanceCode] = useState('');
+  const [attendanceRewardPoints, setAttendanceRewardPoints] = useState('0');
+  const [recurrenceFrequency, setRecurrenceFrequency] = useState<'NONE' | 'WEEKLY'>('NONE');
+  const [weeklyOccurrences, setWeeklyOccurrences] = useState('4');
   const [userSearch, setUserSearch] = useState('');
   const [userOptions, setUserOptions] = useState<{ id: string; name: string; mobile: string }[]>([]);
   const [publishImmediately, setPublishImmediately] = useState(true);
@@ -80,7 +94,7 @@ export const MeetingsManagement: React.FC = () => {
   }, [statusFilter]);
 
   useEffect(() => {
-    if (audienceType !== 'SELECTED_USERS') return;
+    if (audienceType !== 'SELECTED_USERS' && audienceType !== 'DOWNLINE') return;
     let active = true;
     api
       .searchMeetingAudienceUsers(userSearch)
@@ -97,12 +111,19 @@ export const MeetingsManagement: React.FC = () => {
     setEditingId(null);
     setTitle('');
     setDescription('');
+    setAgenda('');
+    setPasscode('');
     setPlatform('GOOGLE_MEET');
     setMeetingUrl('');
     setScheduledAt(toLocalDateTimeInput());
     setDurationMinutes('60');
     setAudienceType('ALL_USERS');
     setSelectedUserIds([]);
+    setHostUserId('');
+    setAttendanceCode('');
+    setAttendanceRewardPoints('0');
+    setRecurrenceFrequency('NONE');
+    setWeeklyOccurrences('4');
     setPublishImmediately(true);
     setSendAnnouncement(false);
   };
@@ -118,12 +139,18 @@ export const MeetingsManagement: React.FC = () => {
     setEditingId(m.id);
     setTitle(m.title);
     setDescription(m.description || '');
+    setAgenda(m.agenda || '');
+    setPasscode(m.passcode || '');
     setPlatform(m.platform);
     setMeetingUrl(m.meetingUrl);
     setScheduledAt(toLocalDateTimeInput(m.scheduledAt));
     setDurationMinutes(String(m.durationMinutes || 60));
     setAudienceType(m.audienceType || 'ALL_USERS');
     setSelectedUserIds(m.targetUserIds || []);
+    setHostUserId(m.hostUserId || '');
+    setAttendanceCode(m.attendanceCode || '');
+    setAttendanceRewardPoints(String(m.attendanceRewardPoints || 0));
+    setRecurrenceFrequency(m.recurrence?.frequency || 'NONE');
     setPublishImmediately(Boolean(m.isPublished));
     setSendAnnouncement(false);
     setShowForm(true);
@@ -142,12 +169,17 @@ export const MeetingsManagement: React.FC = () => {
         await api.updateAdminMeeting(editingId, {
           title: title.trim(),
           description: description.trim(),
+          agenda: agenda.trim(),
+          passcode: passcode.trim(),
           platform,
           meetingUrl: meetingUrl.trim(),
           scheduledAt: isoDate,
           durationMinutes: Number(durationMinutes) || 60,
           audienceType,
           targetUserIds: audienceType === 'SELECTED_USERS' ? selectedUserIds : [],
+          hostUserId: audienceType === 'DOWNLINE' ? hostUserId : undefined,
+          attendanceCode: attendanceCode.trim().toUpperCase(),
+          attendanceRewardPoints: Math.max(0, Math.round(Number(attendanceRewardPoints) || 0)),
           isPublished: publishImmediately,
         });
         setSuccessMsg('Meeting updated successfully.');
@@ -155,12 +187,19 @@ export const MeetingsManagement: React.FC = () => {
         await api.createAdminMeeting({
           title: title.trim(),
           description: description.trim(),
+          agenda: agenda.trim(),
+          passcode: passcode.trim(),
           platform,
           meetingUrl: meetingUrl.trim(),
           scheduledAt: isoDate,
           durationMinutes: Number(durationMinutes) || 60,
           audienceType,
           targetUserIds: audienceType === 'SELECTED_USERS' ? selectedUserIds : [],
+          hostUserId: audienceType === 'DOWNLINE' ? hostUserId : undefined,
+          attendanceCode: attendanceCode.trim().toUpperCase(),
+          attendanceRewardPoints: Math.max(0, Math.round(Number(attendanceRewardPoints) || 0)),
+          recurrenceFrequency,
+          weeklyOccurrences: recurrenceFrequency === 'WEEKLY' ? Number(weeklyOccurrences) || 1 : 1,
           publishImmediately,
           sendAnnouncement: publishImmediately && sendAnnouncement,
         });
@@ -329,15 +368,85 @@ export const MeetingsManagement: React.FC = () => {
               />
             </div>
 
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium text-slate-300 mb-1">Agenda / Talking Points</label>
+              <textarea
+                rows={2}
+                value={agenda}
+                onChange={(e) => setAgenda(e.target.value)}
+                placeholder="1. Platform Updates • 2. Growth Training • 3. Q&A"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Meeting Passcode (Optional)</label>
+              <input
+                value={passcode}
+                onChange={(e) => setPasscode(e.target.value)}
+                placeholder="e.g. 884422"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Attendance Check-In Code &amp; Reward PTS</label>
+              <div className="flex gap-2">
+                <input
+                  value={attendanceCode}
+                  onChange={(e) => setAttendanceCode(e.target.value.toUpperCase())}
+                  placeholder="Code e.g. MEET100"
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white uppercase"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={50000}
+                  value={attendanceRewardPoints}
+                  onChange={(e) => setAttendanceRewardPoints(e.target.value)}
+                  placeholder="PTS"
+                  className="w-24 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                />
+              </div>
+            </div>
+
+            {!editingId && (
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">Schedule Recurrence</label>
+                <div className="flex gap-2">
+                  <select
+                    value={recurrenceFrequency}
+                    onChange={(e) => setRecurrenceFrequency(e.target.value as any)}
+                    className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                  >
+                    <option value="NONE">Single Session</option>
+                    <option value="WEEKLY">Weekly Recurring Series</option>
+                  </select>
+                  {recurrenceFrequency === 'WEEKLY' && (
+                    <input
+                      type="number"
+                      min={2}
+                      max={12}
+                      value={weeklyOccurrences}
+                      onChange={(e) => setWeeklyOccurrences(e.target.value)}
+                      className="w-24 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                      title="Number of weekly occurrences"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">Audience</label>
               <select
                 value={audienceType}
-                onChange={(e) => setAudienceType(e.target.value as 'ALL_USERS' | 'SELECTED_USERS')}
+                onChange={(e) => setAudienceType(e.target.value as 'ALL_USERS' | 'SELECTED_USERS' | 'DOWNLINE')}
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
               >
                 <option value="ALL_USERS">All Active Users</option>
                 <option value="SELECTED_USERS">Selected Users</option>
+                <option value="DOWNLINE">Authorized Downline Only (by Host Leader)</option>
               </select>
             </div>
 
@@ -363,21 +472,32 @@ export const MeetingsManagement: React.FC = () => {
             </div>
           </div>
 
-          {audienceType === 'SELECTED_USERS' && (
+          {(audienceType === 'SELECTED_USERS' || audienceType === 'DOWNLINE') && (
             <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-3">
               <div className="flex items-center gap-2">
                 <Search className="w-4 h-4 text-slate-400" />
                 <input
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Search active users by name or mobile..."
+                  placeholder={
+                    audienceType === 'DOWNLINE'
+                      ? 'Search downline host leader by name or mobile...'
+                      : 'Search active users by name or mobile...'
+                  }
                   className="flex-1 bg-transparent text-sm text-white outline-none"
                 />
-                <span className="text-xs text-emerald-400">{selectedUserIds.length} selected</span>
+                <span className="text-xs text-emerald-400">
+                  {audienceType === 'DOWNLINE'
+                    ? hostUserId
+                      ? '1 host selected'
+                      : 'Select 1 host'
+                    : `${selectedUserIds.length} selected`}
+                </span>
               </div>
               <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {userOptions.map((u) => {
-                  const checked = selectedUserIds.includes(u.id);
+                  const checked =
+                    audienceType === 'DOWNLINE' ? hostUserId === u.id : selectedUserIds.includes(u.id);
                   return (
                     <label
                       key={u.id}
@@ -388,9 +508,12 @@ export const MeetingsManagement: React.FC = () => {
                       }`}
                     >
                       <input
-                        type="checkbox"
+                        type={audienceType === 'DOWNLINE' ? 'radio' : 'checkbox'}
+                        name={audienceType === 'DOWNLINE' ? 'downlineHostPicker' : undefined}
                         checked={checked}
-                        onChange={() => toggleUserSelection(u.id)}
+                        onChange={() =>
+                          audienceType === 'DOWNLINE' ? setHostUserId(u.id) : toggleUserSelection(u.id)
+                        }
                       />
                       <span className="truncate font-medium">{u.name}</span>
                       <span className="text-slate-400 ml-auto">{u.mobile}</span>

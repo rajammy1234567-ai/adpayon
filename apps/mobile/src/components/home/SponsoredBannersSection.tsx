@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { SponsoredBannerItem } from '@adpayon/shared';
 import { getSponsoredBannersApi } from '../../services/api/features.api';
 import { openBannerDestination } from '../../utils/bannerNavigation';
@@ -11,19 +11,21 @@ export const SponsoredBannersSection: React.FC = () => {
   const navigation = useNavigation<any>();
   const [banners, setBanners] = useState<SponsoredBannerItem[]>([]);
 
-  useEffect(() => {
-    let mounted = true;
-    getSponsoredBannersApi('HOME_SPONSORED')
-      .then((data) => {
-        if (mounted) setBanners(data || []);
-      })
-      .catch(() => {
-        if (mounted) setBanners([]);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let mounted = true;
+      getSponsoredBannersApi('HOME_SPONSORED')
+        .then((data) => {
+          if (mounted) setBanners(data || []);
+        })
+        .catch(() => {
+          if (mounted) setBanners([]);
+        });
+      return () => {
+        mounted = false;
+      };
+    }, [])
+  );
 
   if (!banners || banners.length === 0) {
     return null;

@@ -12,8 +12,9 @@ import {
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { ImageOff, Pause, Play, RefreshCw } from 'lucide-react-native';
+import { ImageOff, Pause, Play, RefreshCw, Sparkles } from 'lucide-react-native';
 import { SponsoredBannerItem } from '@adpayon/shared';
+import { resolveBannerMediaUrl } from '../../services/api/features.api';
 
 interface Props {
   banner: SponsoredBannerItem;
@@ -87,12 +88,16 @@ export const PhotoBannerCard: React.FC<Props> = memo(
     onVideoEnded,
     onPress,
   }) => {
-    const height = Math.max(148, Math.round(width / aspectRatio));
-    const mediaUri = banner.mediaUrl || banner.imageUrl || '';
+    const height = Math.max(152, Math.round(width / aspectRatio));
+    const mediaUri = resolveBannerMediaUrl(banner.mediaUrl || banner.imageUrl || '');
     const isVideo =
       banner.mediaType === 'VIDEO' || /\.(mp4|webm|mov)(\?|$)/i.test(mediaUri);
     const isClickable =
       !!banner.destinationType && banner.destinationType !== 'NONE';
+    const bannerTitle = String((banner as any).headline || banner.title || '').trim();
+    const bannerDesc = String(banner.description || '').trim();
+    const bannerCta = String(banner.ctaText || '').trim();
+    const showOverlayText = !(banner as any).hideOverlayText && Boolean(bannerTitle || bannerDesc || bannerCta);
 
     const isFocused = useIsFocused();
     const [appActive, setAppActive] = useState(
@@ -182,17 +187,66 @@ export const PhotoBannerCard: React.FC<Props> = memo(
           )
         ) : (
           <View style={styles.fallbackBox}>
-            <ImageOff size={24} color="#7C3AED" />
-            <Text style={styles.fallbackText}>Media unavailable</Text>
-            {mediaUri ? (
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={handleRetry}
-                style={styles.retryBtn}
-              >
-                <RefreshCw size={13} color="#FFFFFF" />
-                <Text style={styles.retryText}>Retry</Text>
-              </TouchableOpacity>
+            <View style={styles.fallbackDecorOrb} />
+            <View style={styles.fallbackBadgeRow}>
+              <View style={styles.fallbackPill}>
+                <Sparkles size={12} color="#FACC15" />
+                <Text style={styles.fallbackPillText}>
+                  {isSponsored ? 'SPONSORED PARTNER' : 'ADPAYON HIGHLIGHT'}
+                </Text>
+              </View>
+              {mediaUri ? (
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={handleRetry}
+                  style={styles.retryBtn}
+                >
+                  <RefreshCw size={12} color="#FFFFFF" />
+                  <Text style={styles.retryText}>Retry</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            {bannerTitle ? (
+              <Text numberOfLines={2} style={styles.fallbackTitle}>
+                {bannerTitle}
+              </Text>
+            ) : (
+              <View style={styles.fallbackEmptyRow}>
+                <ImageOff size={18} color="#DDD6FE" />
+                <Text style={styles.fallbackText}>ADPAYON Campaign</Text>
+              </View>
+            )}
+            {bannerDesc ? (
+              <Text numberOfLines={2} style={styles.fallbackDesc}>
+                {bannerDesc}
+              </Text>
+            ) : null}
+            {bannerCta ? (
+              <View style={styles.fallbackCta}>
+                <Text style={styles.fallbackCtaText}>{bannerCta}</Text>
+              </View>
+            ) : null}
+          </View>
+        )}
+
+        {!hasError && mediaUri && showOverlayText && (
+          <View style={styles.overlayScrim} pointerEvents="none">
+            <View style={styles.overlayTextCol}>
+              {bannerTitle ? (
+                <Text numberOfLines={1} style={styles.overlayTitle}>
+                  {bannerTitle}
+                </Text>
+              ) : null}
+              {bannerDesc ? (
+                <Text numberOfLines={1} style={styles.overlayDesc}>
+                  {bannerDesc}
+                </Text>
+              ) : null}
+            </View>
+            {bannerCta ? (
+              <View style={styles.overlayCtaPill}>
+                <Text style={styles.overlayCtaText}>{bannerCta}</Text>
+              </View>
             ) : null}
           </View>
         )}
@@ -277,30 +331,127 @@ const styles = StyleSheet.create({
   },
   fallbackBox: {
     flex: 1,
-    backgroundColor: '#F3EFFD',
+    backgroundColor: '#3B1578',
+    padding: 16,
+    paddingTop: 34,
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+  },
+  fallbackDecorOrb: {
+    position: 'absolute',
+    right: -28,
+    top: -28,
+    width: 118,
+    height: 118,
+    borderRadius: 59,
+    backgroundColor: 'rgba(250, 204, 21, 0.14)',
+  },
+  fallbackBadgeRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  fallbackPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(250, 204, 21, 0.16)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  fallbackPillText: {
+    color: '#FDE047',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  fallbackEmptyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
   },
+  fallbackTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '900',
+    lineHeight: 21,
+  },
+  fallbackDesc: {
+    color: '#EDE9FE',
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
+  },
+  fallbackCta: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FACC15',
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  fallbackCtaText: {
+    color: '#211A35',
+    fontSize: 11,
+    fontWeight: '900',
+  },
   fallbackText: {
-    color: '#5B21B6',
+    color: '#EDE9FE',
     fontSize: 12,
     fontWeight: '700',
   },
   retryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#7C3AED',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    gap: 4,
+    backgroundColor: 'rgba(124, 58, 237, 0.85)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
-    marginTop: 2,
   },
   retryText: {
     color: '#FFFFFF',
-    fontSize: 11.5,
+    fontSize: 10.5,
     fontWeight: '800',
+  },
+  overlayScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(26, 16, 49, 0.78)',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  overlayTextCol: {
+    flex: 1,
+  },
+  overlayTitle: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '900',
+  },
+  overlayDesc: {
+    color: '#E9D5FF',
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  overlayCtaPill: {
+    backgroundColor: '#FACC15',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  overlayCtaText: {
+    color: '#211A35',
+    fontSize: 10.5,
+    fontWeight: '900',
   },
   sponsoredPill: {
     position: 'absolute',

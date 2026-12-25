@@ -1610,7 +1610,7 @@ export async function recordStoreVisit(req: AuthenticatedRequest, res: Response)
       action: 'USER_OPENED_STORE',
       initialInstallStatus: assignment.initialInstallStatus,
       initialPackageName: assignment.initialPackageName,
-      note: 'Authoritative store visit and baseline package status tracking',
+      note: 'Authoritative store visit and baseline package status tracking (not reward verification evidence)',
     },
     ipAddress: req.ip || '127.0.0.1',
     userAgent: req.headers['user-agent'],

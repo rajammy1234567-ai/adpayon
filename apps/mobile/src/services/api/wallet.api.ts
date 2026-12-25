@@ -39,6 +39,9 @@ export interface WalletTransactionItem {
   status: string;
   notes: string;
   createdAt: string;
+  attendanceDate?: string;
+  dayOfCycle?: number;
+  currentStreak?: number;
 }
 
 interface ApiResponse<T> {

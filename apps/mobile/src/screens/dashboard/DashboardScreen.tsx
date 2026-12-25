@@ -18,6 +18,7 @@ import { PurpleBalanceCard } from '../../components/home/PurpleBalanceCard';
 import { FinancialTipBanner } from '../../components/home/FinancialTipBanner';
 import { EarnActivityGrid } from '../../components/home/EarnActivityGrid';
 import { SponsoredBannersSection } from '../../components/home/SponsoredBannersSection';
+import { HomeRecentCoursesSection } from '../../components/home/HomeRecentCoursesSection';
 import { HomeOffersSection } from '../../components/home/HomeOffersSection';
 import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
 import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
@@ -30,6 +31,7 @@ export const DashboardScreen: React.FC = () => {
   const { fetchSummary } = useWalletStore();
   const bottomSpacing = useBottomTabSpacing() + 30;
   const [refreshing, setRefreshing] = useState(false);
+  const [attendanceRefreshSignal, setAttendanceRefreshSignal] = useState(0);
 
   useEffect(() => {
     fetchSummary().catch(() => {});
@@ -38,11 +40,13 @@ export const DashboardScreen: React.FC = () => {
   useFocusEffect(
     useCallback(() => {
       fetchSummary().catch(() => {});
+      setAttendanceRefreshSignal((n) => n + 1);
     }, [fetchSummary])
   );
 
   const onRefresh = async () => {
     setRefreshing(true);
+    setAttendanceRefreshSignal((n) => n + 1);
     try {
       await fetchSummary();
     } catch { }
@@ -60,7 +64,6 @@ export const DashboardScreen: React.FC = () => {
         contentContainerStyle={[styles.scroll, { paddingBottom: bottomSpacing }]}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
-        removeClippedSubviews
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -77,7 +80,7 @@ export const DashboardScreen: React.FC = () => {
         <PromotionalCarousel />
 
         {/* 3. SEVEN-DAY DAILY ATTENDANCE CARD */}
-        <HomeDailyAttendanceCard />
+        <HomeDailyAttendanceCard refreshSignal={attendanceRefreshSignal} />
 
         {/* 4. PURPLE TOTAL BALANCE CARD */}
         <PurpleBalanceCard />
@@ -90,6 +93,9 @@ export const DashboardScreen: React.FC = () => {
 
         {/* 7. SPONSORED BANNER CAROUSEL */}
         <SponsoredBannersSection />
+
+        {/* 7a. RECENT ACADEMY COURSES */}
+        <HomeRecentCoursesSection />
 
         {/* 7b. ADMOB ADAPTIVE BANNER (OFF by default; safe preview in Expo Go) */}
         <AdaptiveBannerAd screenName="Dashboard" placement="homeBanner" />

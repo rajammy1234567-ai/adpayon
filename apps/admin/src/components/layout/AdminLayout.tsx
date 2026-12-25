@@ -22,6 +22,14 @@ import {
   Bell,
   Briefcase,
   Smartphone,
+  Calendar,
+  Share2,
+  GraduationCap,
+  FolderKanban,
+  LifeBuoy,
+  Sliders,
+  Link2,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { API_BASE, isSandboxMode } from '../../services/api';
@@ -50,37 +58,69 @@ export const AdminLayout: React.FC = () => {
     };
   }, []);
 
-  const navItems = [
+  const allNavItems: Array<{
+    to: string;
+    label: string;
+    icon: React.ReactNode;
+    highlight?: boolean;
+    requiredPermission?: string;
+    superAdminOnly?: boolean;
+  }> = [
     { to: '/', label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5" /> },
-    { to: '/campaigns', label: 'Campaigns', icon: <Layers className="w-5 h-5" /> },
-    { to: '/tasks', label: 'Tasks', icon: <CheckSquare className="w-5 h-5" /> },
-    { to: '/categories', label: 'Categories', icon: <Tag className="w-5 h-5" /> },
-    { to: '/redemptions', label: 'Redemption & Payouts', icon: <Gift className="w-5 h-5" /> },
-    { to: '/referrals', label: 'Referral Network', icon: <UserCheck className="w-5 h-5" /> },
-    { to: '/ads', label: 'AdMob & Ads', icon: <Sparkles className="w-5 h-5" /> },
-    { to: '/notifications', label: 'Notifications', icon: <Bell className="w-5 h-5" /> },
-    { to: '/advertisers', label: 'Advertisers', icon: <Briefcase className="w-5 h-5" /> },
-    { to: '/recharges', label: 'Recharges', icon: <Smartphone className="w-5 h-5" /> },
-    { to: '/offer-submissions', label: 'Offer Verification', icon: <Gift className="w-5 h-5" /> },
-    { to: '/offers', label: 'Offers & Earn', icon: <Gift className="w-5 h-5" /> },
-    { to: '/cashback', label: 'Cashback & Stores', icon: <Store className="w-5 h-5" /> },
-    { to: '/play-earn', label: 'Play & Earn', icon: <Gamepad2 className="w-5 h-5" /> },
-    { to: '/videos', label: 'Video Wall', icon: <Video className="w-5 h-5" /> },
-    { to: '/meetings', label: 'Live Meetings', icon: <Video className="w-5 h-5" /> },
-    { to: '/banners', label: 'Sponsored Banners', icon: <ImageIcon className="w-5 h-5" /> },
-    { to: '/completions', label: 'Completion Monitor', icon: <Activity className="w-5 h-5" /> },
+    { to: '/campaigns', label: 'Campaigns', icon: <Layers className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/tasks', label: 'Tasks', icon: <CheckSquare className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/categories', label: 'Categories', icon: <Tag className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/redemptions', label: 'Redemption & Payouts', icon: <Gift className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/referrals', label: 'Referral Network', icon: <UserCheck className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/ads', label: 'AdMob & Ads', icon: <Sparkles className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/notifications', label: 'Notifications', icon: <Bell className="w-5 h-5" />, requiredPermission: 'NOTIFICATIONS_MANAGE' },
+    { to: '/advertisers', label: 'Advertisers', icon: <Briefcase className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/recharges', label: 'Recharges', icon: <Smartphone className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/offer-submissions', label: 'Offer Verification', icon: <Gift className="w-5 h-5" />, requiredPermission: 'OFFER18_MANAGE' },
+    { to: '/offers', label: 'Offers & Earn', icon: <Gift className="w-5 h-5" />, requiredPermission: 'OFFER18_MANAGE' },
+    { to: '/offer18', label: 'Offer18 Integration', icon: <Link2 className="w-5 h-5" />, requiredPermission: 'OFFER18_MANAGE' },
+    { to: '/cashback', label: 'Cashback & Stores', icon: <Store className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/play-earn', label: 'Play & Earn', icon: <Gamepad2 className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/attendance', label: 'Daily Attendance', icon: <Calendar className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/videos', label: 'Video Wall', icon: <Video className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/meetings', label: 'Live Meetings', icon: <Video className="w-5 h-5" />, requiredPermission: 'MEETINGS_MANAGE' },
+    { to: '/social-media', label: 'Social Media Dept', icon: <Share2 className="w-5 h-5" />, requiredPermission: 'SOCIAL_MEDIA_REVIEW' },
+    { to: '/academy', label: 'ADPAYON Academy', icon: <GraduationCap className="w-5 h-5" />, requiredPermission: 'ACADEMY_MANAGE' },
+    { to: '/marketing-materials', label: 'Marketing Materials', icon: <FolderKanban className="w-5 h-5" />, requiredPermission: 'MARKETING_MANAGE' },
+    { to: '/support-financial', label: 'Support & Financial', icon: <LifeBuoy className="w-5 h-5" />, requiredPermission: 'SUPPORT_MANAGE' },
+    { to: '/module-controls', label: 'Module Controls', icon: <Sliders className="w-5 h-5" />, superAdminOnly: true },
+    { to: '/banners', label: 'Sponsored Banners', icon: <ImageIcon className="w-5 h-5" />, requiredPermission: 'BANNERS_MANAGE' },
+    { to: '/completions', label: 'Completion Monitor', icon: <Activity className="w-5 h-5" />, superAdminOnly: true },
     {
       to: '/fraud-queue',
       label: 'Fraud Review Queue',
       icon: <ShieldAlert className="w-5 h-5" />,
       highlight: true,
+      superAdminOnly: true,
     },
-    { to: '/news', label: 'Curated News', icon: <Newspaper className="w-5 h-5" /> },
-    ...(!admin?.isDemoAdmin
-      ? [{ to: '/audit-logs', label: 'Audit Logs', icon: <FileText className="w-5 h-5" /> }]
+    { to: '/news', label: 'Curated News', icon: <Newspaper className="w-5 h-5" />, superAdminOnly: true },
+    ...(!admin?.isDemoAdmin && admin?.role !== 'SUB_ADMIN'
+      ? [
+          { to: '/sub-admins', label: 'Sub-Admin Roles', icon: <ShieldCheck className="w-5 h-5" />, superAdminOnly: true },
+          { to: '/audit-logs', label: 'Audit Logs', icon: <FileText className="w-5 h-5" />, superAdminOnly: true },
+        ]
       : []),
     { to: '/profile', label: 'Admin Profile', icon: <UserCheck className="w-5 h-5" /> },
   ];
+
+  const isSubAdmin = admin?.role === 'SUB_ADMIN';
+  const subPerms = admin?.subAdminPermissions || [];
+  const navItems = allNavItems.filter((item) => {
+    if (!isSubAdmin) return true;
+    if (item.superAdminOnly) return false;
+    if (item.requiredPermission) {
+      if (item.requiredPermission === 'SOCIAL_MEDIA_REVIEW') {
+        return subPerms.includes('SOCIAL_MEDIA_REVIEW') || subPerms.includes('SOCIAL_MEDIA_MANAGE');
+      }
+      return subPerms.includes(item.requiredPermission);
+    }
+    return true;
+  });
 
   const handleLogout = async () => {
     await logout();

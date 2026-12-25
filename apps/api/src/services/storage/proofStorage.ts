@@ -62,7 +62,7 @@ export function validateImageBuffer(buffer: Buffer): { valid: boolean; mimeType:
 export function validateBannerMediaBuffer(buffer: Buffer): {
   valid: boolean;
   mimeType: string | null;
-  mediaType: 'IMAGE' | 'VIDEO' | null;
+  mediaType: 'IMAGE' | 'VIDEO' | 'PDF' | null;
   error?: string;
 } {
   if (!buffer || buffer.length === 0) {
@@ -118,11 +118,16 @@ export function validateBannerMediaBuffer(buffer: Buffer): {
     return { valid: true, mimeType: 'video/webm', mediaType: 'VIDEO' };
   }
 
+  // PDF: '%PDF-'
+  if (buffer.length >= 5 && buffer.toString('ascii', 0, 5) === '%PDF-') {
+    return { valid: true, mimeType: 'application/pdf', mediaType: 'PDF' };
+  }
+
   return {
     valid: false,
     mimeType: null,
     mediaType: null,
-    error: 'Unsupported media format. Upload a JPEG, PNG, WebP photo or MP4/WebM video.',
+    error: 'Unsupported media format. Upload a JPEG, PNG, WebP photo, MP4/WebM video, or PDF document.',
   };
 }
 
@@ -225,7 +230,7 @@ export async function uploadBannerMediaToGridFS(
   buffer: Buffer,
   originalName: string,
   userId: string
-): Promise<{ fileId: string; url: string; mimeType: string; mediaType: 'IMAGE' | 'VIDEO'; size: number }> {
+): Promise<{ fileId: string; url: string; mimeType: string; mediaType: 'IMAGE' | 'VIDEO' | 'PDF'; size: number }> {
   const validation = validateBannerMediaBuffer(buffer);
   if (!validation.valid || !validation.mimeType || !validation.mediaType) {
     throw new Error(validation.error || 'Invalid media buffer');

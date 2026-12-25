@@ -13,29 +13,28 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
+import { Edit2 } from 'lucide-react-native';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Header } from '../../components/ui/Header';
-import { Input } from '../../components/ui/Input';
 import { THEME } from '../../constants/theme';
 import { RootStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
-import { sendOtpApi, verifyOtpApi, resetPasswordApi } from '../../services/api/auth.api';
+import { API_BASE_URL } from '../../services/api/config';
+import { sendOtpApi, verifyOtpApi } from '../../services/api/auth.api';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OTPVerify'>;
 
 export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
   const { t } = useTranslation();
   const { mobile, mode, testOtp, requestId: initialRequestId, cooldownSeconds } = route.params;
-  const appEnv = process.env.EXPO_PUBLIC_APP_ENV || 'staging';
+  const appEnv = (process.env.EXPO_PUBLIC_APP_ENV || 'client_staging').trim().toLowerCase();
   const isProduction = appEnv === 'production';
   const isDevOtpEnv = __DEV__ && (appEnv === 'development' || appEnv === 'sandbox');
   const { setAuthSession } = useAuthStore();
   const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   const [otp, setOtp] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [requestId, setRequestId] = useState<string | undefined>(initialRequestId);
   const [currentTestOtp, setCurrentTestOtp] = useState<string | undefined>(
     isProduction ? undefined : testOtp
@@ -43,9 +42,7 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
   const [timer, setTimer] = useState(cooldownSeconds ?? 60);
   const [isLoading, setIsLoading] = useState(false);
   const [isResending, setIsResending] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string>(
-    'Verification code sent. Please check your SMS.'
-  );
+  const [statusMessage, setStatusMessage] = useState<string>('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -57,8 +54,7 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
 
   useEffect(() => {
     if (isDevOtpEnv && !currentTestOtp && mobile) {
-      const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:5001/api';
-      fetch(`${baseUrl}/dev/otp/${encodeURIComponent(mobile.trim())}`)
+      fetch(`${API_BASE_URL}/dev/otp/${encodeURIComponent(mobile.trim())}`)
         .then((r) => r.json())
         .then((d) => {
           if (d.success && d.otp) {
@@ -69,7 +65,8 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
     }
   }, [mobile, currentTestOtp, isDevOtpEnv]);
 
-  const getPurpose = (): 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET' => {
+  const getPurpose = (): 'AUTH' | 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET' => {
+    if (mode === 'AUTH') return 'AUTH';
     if (mode === 'SIGNUP') return 'REGISTRATION';
     if (mode === 'LOGIN') return 'LOGIN';
     return 'PASSWORD_RESET';
@@ -100,57 +97,62 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
       return err.message || 'Too many OTP requests. Please wait before trying again.';
     }
     if (err.code === 'SMS_PROVIDER_UNAVAILABLE' || err.code === 'OTP_DISPATCH_FAILED') {
-      return 'SMS provider is temporarily unavailable. Please try again shortly.';
+      return err.message || 'OTP service is temporarily unavailable. Please try again shortly.';
     }
     return err?.message || fallback;
   };
 
+  const handleOtpChange = (text: string) => {
+    const sanitized = text.replace(/\D/g, '').slice(0, 6);
+    setOtp(sanitized);
+    if (error) setError('');
+  };
+
   const handleVerify = async () => {
-    if (otp.trim().length !== 6) {
-      setError('Please enter all 6 digits of your verification code');
+    const trimmedOtp = otp.trim();
+    if (!/^\d{6}$/.test(trimmedOtp)) {
+      setError('Please enter a valid 6-digit verification code');
       return;
     }
-    if (mode === 'RESET') {
-      if (newPassword.length < 6) {
-        setError('New password must be at least 6 characters');
-        return;
-      }
-      if (newPassword !== confirmPassword) {
-        setError('Passwords do not match');
-        return;
-      }
-    }
+
     setIsLoading(true);
     setError('');
     setStatusMessage('');
 
     try {
-      if (mode === 'RESET') {
-        await resetPasswordApi({
-          mobile: mobile.trim(),
-          otp: otp.trim(),
-          newPassword,
-          requestId,
-        });
-        setStatusMessage('Verification successful! Password updated. Redirecting to login...');
-        setTimeout(() => {
-          navigation.replace('OTPLogin');
-        }, 900);
-        return;
-      }
-
       const response = await verifyOtpApi({
         mobile: mobile.trim(),
-        otp: otp.trim(),
+        otp: trimmedOtp,
         purpose: getPurpose(),
         requestId,
       });
 
       if (response.success && response.data?.tokens && response.data?.user) {
-        setStatusMessage('Verification successful! Opening your dashboard...');
+        setStatusMessage('Verified! Opening Home...');
         await setAuthSession(response.data.user, response.data.tokens);
+        return;
       }
+
+      if (response.success && response.data?.isNewUser && response.data?.registrationToken) {
+        navigation.replace('Signup', {
+          mobile: response.data.mobile || mobile.trim(),
+          registrationToken: response.data.registrationToken,
+          existingName: response.data.existingName,
+        });
+        return;
+      }
+
+      setError('Unexpected verification response. Please try again.');
     } catch (err: any) {
+      // On deployed pre-AUTH backend, LOGIN OTP verify succeeds OTP check and returns
+      // ACCOUNT_NOT_ACTIVE when the mobile has no active account yet -> proceed to new-user registration.
+      if (mode === 'LOGIN' && err.code === 'ACCOUNT_NOT_ACTIVE') {
+        navigation.replace('Signup', {
+          mobile: mobile.trim(),
+          legacyRegistration: true,
+        });
+        return;
+      }
       setError(mapOtpError(err, 'Verification failed. Please try again.'));
     } finally {
       setIsLoading(false);
@@ -174,8 +176,7 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
       if (res.data?.testOtp && !isProduction) {
         setCurrentTestOtp(res.data.testOtp);
       } else if (isDevOtpEnv) {
-        const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:5001/api';
-        fetch(`${baseUrl}/dev/otp/${encodeURIComponent(mobile.trim())}`)
+        fetch(`${API_BASE_URL}/dev/otp/${encodeURIComponent(mobile.trim())}`)
           .then((r) => r.json())
           .then((d) => {
             if (d.success && d.otp) {
@@ -186,7 +187,7 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
       }
       setTimer(res.data?.cooldownSeconds ?? 60);
       setOtp('');
-      setStatusMessage('A new verification code has been sent to your mobile.');
+      setStatusMessage('A new 6-digit code has been sent.');
       inputRef.current?.focus();
     } catch (err: any) {
       setStatusMessage('');
@@ -195,6 +196,8 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
       setIsResending(false);
     }
   };
+
+  const formattedMobile = mobile.startsWith('+91') ? mobile : `+91 ${mobile}`;
 
   return (
     <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={styles.container}>
@@ -207,38 +210,34 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.iconCircle}>
-            <Text style={styles.iconEmoji}>📱</Text>
+          <View style={styles.mobileRow}>
+            <Text style={styles.subtitle}>Enter the 6-digit code sent to {formattedMobile}</Text>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => navigation.goBack()}
+              style={styles.editBadge}
+            >
+              <Edit2 size={12} color={THEME.colors.primary} />
+              <Text style={styles.editBadgeText}>Edit</Text>
+            </TouchableOpacity>
           </View>
-          <Text style={styles.title}>{t('auth.verifyOtp')}</Text>
-          <Text style={styles.subtitle}>
-            {t('auth.otpSentTo')} +91 {mobile}
-          </Text>
 
           {!isProduction && currentTestOtp ? (
-            <View style={styles.stagingBanner}>
-              <View style={styles.stagingBadge}>
-                <Text style={styles.stagingBadgeText}>Staging test OTP — no SMS sent</Text>
-              </View>
-              <Text style={styles.stagingOtpCode}>{currentTestOtp}</Text>
-              <Text style={styles.stagingWarning}>TEST OTP — NOT FOR PRODUCTION</Text>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.stagingAutoFillBtn}
-                onPress={() => {
-                  setOtp(currentTestOtp);
-                  setError('');
-                }}
-              >
-                <Text style={styles.stagingAutoFillText}>⚡ Tap to Auto-fill Code</Text>
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              style={styles.devOtpPill}
+              onPress={() => {
+                setOtp(currentTestOtp);
+                setError('');
+              }}
+            >
+              <Text style={styles.devOtpText}>
+                Staging Test OTP: <Text style={styles.devOtpCode}>{currentTestOtp}</Text> (Tap to fill)
+              </Text>
+            </TouchableOpacity>
           ) : null}
 
           <Card variant="elevated" style={styles.card}>
-            <Text style={styles.otpLabel}>{t('auth.enterOtp')}</Text>
-
-            {/* Clickable OTP Digit Box Area - Focusing input on tap */}
             <Pressable
               onPress={() => inputRef.current?.focus()}
               style={styles.otpBoxRow}
@@ -255,6 +254,7 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
                       styles.digitBox,
                       digit ? styles.digitBoxFilled : undefined,
                       isCurrent ? styles.digitBoxActive : undefined,
+                      error ? styles.digitBoxError : undefined,
                     ]}
                   >
                     <Text style={styles.digitText}>{digit}</Text>
@@ -263,7 +263,6 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
               })}
             </Pressable>
 
-            {/* Hidden Input to handle keyboard & platform SMS OTP autofill */}
             <TextInput
               ref={inputRef}
               keyboardType="number-pad"
@@ -271,38 +270,10 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
               autoComplete="sms-otp"
               maxLength={6}
               value={otp}
-              onChangeText={(text) => {
-                setOtp(text.replace(/\D/g, '').slice(0, 6));
-                setError('');
-              }}
+              onChangeText={handleOtpChange}
               style={styles.hiddenInput}
               autoFocus
             />
-
-            {mode === 'RESET' ? (
-              <View style={styles.resetFields}>
-                <Input
-                  label="New Password"
-                  placeholder="Minimum 6 characters"
-                  secureTextEntry
-                  value={newPassword}
-                  onChangeText={(text) => {
-                    setNewPassword(text);
-                    setError('');
-                  }}
-                />
-                <Input
-                  label="Confirm New Password"
-                  placeholder="Re-enter new password"
-                  secureTextEntry
-                  value={confirmPassword}
-                  onChangeText={(text) => {
-                    setConfirmPassword(text);
-                    setError('');
-                  }}
-                />
-              </View>
-            ) : null}
 
             {statusMessage && !error ? (
               <Text style={styles.statusText}>{statusMessage}</Text>
@@ -311,11 +282,12 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
             <Button
-              title={mode === 'RESET' ? 'Verify & Reset Password' : 'Verify & Continue'}
+              title="Verify & Continue"
               onPress={handleVerify}
               variant="primary"
               size="lg"
               isLoading={isLoading}
+              disabled={otp.length !== 6}
               style={styles.verifyBtn}
             />
 
@@ -336,14 +308,6 @@ export const OTPVerifyScreen: React.FC<Props> = ({ route, navigation }) => {
                 </TouchableOpacity>
               )}
             </View>
-
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => navigation.goBack()}
-              style={styles.changeMobileBtn}
-            >
-              <Text style={styles.changeMobileText}>Change Mobile Number</Text>
-            </TouchableOpacity>
           </Card>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -361,61 +325,75 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: THEME.spacing.lg,
-    paddingBottom: 40,
+    paddingBottom: 32,
     alignItems: 'center',
     justifyContent: 'center',
     flexGrow: 1,
   },
-  iconCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: THEME.colors.primarySubtle,
-    borderWidth: 1.5,
-    borderColor: THEME.colors.primary,
-    justifyContent: 'center',
+  mobileRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 16,
-  },
-  iconEmoji: {
-    fontSize: 32,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '900',
-    color: THEME.colors.textPrimary,
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: 18,
+    flexWrap: 'wrap',
   },
   subtitle: {
-    fontSize: 13,
+    fontSize: 13.5,
     color: THEME.colors.textSecondary,
-    marginTop: 6,
-    marginBottom: 24,
     textAlign: 'center',
+  },
+  editBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: THEME.colors.primarySubtle,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: THEME.borderRadius.full,
+    borderWidth: 1,
+    borderColor: THEME.glass.border,
+  },
+  editBadgeText: {
+    color: THEME.colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  devOtpPill: {
+    backgroundColor: THEME.colors.goldSubtle,
+    borderWidth: 1,
+    borderColor: THEME.colors.goldAccent,
+    borderRadius: THEME.borderRadius.full,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    marginBottom: 14,
+  },
+  devOtpText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.colors.goldDark,
+  },
+  devOtpCode: {
+    fontWeight: '900',
+    letterSpacing: 1.5,
   },
   card: {
     width: '100%',
     padding: THEME.spacing.xl,
     alignItems: 'center',
-    backgroundColor: THEME.colors.surface,
-  },
-  otpLabel: {
-    color: THEME.colors.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 16,
+    borderRadius: THEME.borderRadius.xl,
+    borderColor: THEME.glass.borderStrong,
   },
   otpBoxRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     width: '100%',
-    marginBottom: 20,
+    marginBottom: 18,
     gap: 8,
   },
   digitBox: {
     flex: 1,
-    height: 52,
+    height: 54,
     borderRadius: THEME.borderRadius.md,
     backgroundColor: THEME.colors.surfaceSubtle,
     borderWidth: 1.5,
@@ -428,7 +406,11 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.primarySubtle,
   },
   digitBoxActive: {
-    borderColor: THEME.colors.primary,
+    borderColor: THEME.colors.goldAccent,
+    borderWidth: 2,
+  },
+  digitBoxError: {
+    borderColor: THEME.colors.danger,
   },
   digitText: {
     fontSize: 22,
@@ -449,32 +431,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   statusText: {
-    color: '#10B981',
+    color: THEME.colors.textSecondary,
     fontSize: 12,
     marginBottom: 12,
-    fontWeight: '600',
+    fontWeight: '500',
     textAlign: 'center',
-  },
-  resetFields: {
-    width: '100%',
-    marginBottom: 8,
-  },
-  changeMobileBtn: {
-    marginTop: 14,
-    paddingVertical: 4,
-  },
-  changeMobileText: {
-    color: THEME.colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
-    textDecorationLine: 'underline',
   },
   verifyBtn: {
     width: '100%',
-    marginTop: 8,
+    marginTop: 4,
   },
   resendRow: {
-    marginTop: 20,
+    marginTop: 16,
   },
   timerText: {
     color: THEME.colors.textMuted,
@@ -482,64 +450,11 @@ const styles = StyleSheet.create({
   },
   timerBold: {
     color: THEME.colors.primary,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   resendLink: {
     color: THEME.colors.primary,
     fontWeight: '800',
     fontSize: 14,
-  },
-  stagingBanner: {
-    width: '100%',
-    backgroundColor: THEME.colors.goldSubtle,
-    borderWidth: 1.5,
-    borderColor: THEME.colors.gold,
-    borderRadius: THEME.borderRadius.lg,
-    padding: THEME.spacing.md,
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  stagingBadge: {
-    backgroundColor: THEME.colors.gold,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 6,
-    marginBottom: 6,
-  },
-  stagingBadgeText: {
-    color: '#000000',
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  stagingOtpCode: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: THEME.colors.gold,
-    letterSpacing: 6,
-    marginVertical: 4,
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-  },
-  stagingWarning: {
-    color: THEME.colors.textSecondary,
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: 0.5,
-    marginBottom: 10,
-  },
-  stagingAutoFillBtn: {
-    backgroundColor: THEME.colors.surface,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: THEME.borderRadius.sm,
-    borderWidth: 1,
-    borderColor: THEME.colors.gold,
-    ...THEME.shadows.card,
-  },
-  stagingAutoFillText: {
-    color: THEME.colors.gold,
-    fontSize: 12,
-    fontWeight: '700',
   },
 });

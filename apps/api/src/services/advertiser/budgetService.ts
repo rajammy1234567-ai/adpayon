@@ -118,7 +118,7 @@ export async function reserveCampaignBudget(params: {
   idempotencyKey: string;
   reason: string;
   actorId: Types.ObjectId;
-  actorRole: 'ADMIN' | 'SYSTEM';
+  actorRole: 'ADMIN' | 'ADVERTISER' | 'SYSTEM';
   session?: ClientSession;
 }): Promise<{ ledger: IAdvertiserBudgetLedger; duplicate: boolean }> {
   assertPositiveInt(params.amountPaise);
@@ -195,7 +195,7 @@ export async function releaseCampaignBudget(params: {
   idempotencyKey: string;
   reason: string;
   actorId: Types.ObjectId;
-  actorRole: 'ADMIN' | 'SYSTEM';
+  actorRole: 'ADMIN' | 'ADVERTISER' | 'SYSTEM';
   session?: ClientSession;
 }): Promise<{ ledger: IAdvertiserBudgetLedger; duplicate: boolean }> {
   assertPositiveInt(params.amountPaise);

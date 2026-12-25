@@ -144,14 +144,19 @@ export async function getWalletTransactions(req: AuthenticatedRequest, res: Resp
     const formatted = entries.map((e) => {
       const isRedeemable =
         ['REFERRAL_COMMISSION', 'ADMIN_ADJUSTMENT'].includes(e.entryType) ||
-        (e.entryType === 'TASK_REWARD' && e.metadata?.rewardPolicy === 'REDEEMABLE_V1') ||
+        (['TASK_REWARD', 'DAILY_ATTENDANCE'].includes(e.entryType) &&
+          e.metadata?.rewardPolicy === 'REDEEMABLE_V1') ||
         e.entryType.startsWith('WITHDRAWAL');
 
       const pts = Math.abs(e.pointsEquivalent || Math.floor(Math.abs(e.amountPaise) / 10));
+      const isAttendance =
+        e.entryType === 'DAILY_ATTENDANCE' ||
+        e.metadata?.activity === 'DAILY_ATTENDANCE' ||
+        e.metadata?.activity === 'ATTENDANCE_CHECKIN';
 
       return {
         id: e._id.toString(),
-        type: e.entryType,
+        type: isAttendance ? 'DAILY_ATTENDANCE' : e.entryType,
         amountPaise: isRedeemable ? e.amountPaise : 0,
         amountRupees: isRedeemable ? Number((e.amountPaise / 100).toFixed(2)) : 0,
         pointsEquivalent: pts,
@@ -160,6 +165,17 @@ export async function getWalletTransactions(req: AuthenticatedRequest, res: Resp
         status: e.status,
         notes: e.notes || (e.amountPaise >= 0 ? 'Reward Credit' : 'Withdrawal Hold'),
         createdAt: e.createdAt,
+        ...(isAttendance
+          ? {
+              attendanceDate: e.metadata?.attendanceDate || undefined,
+              dayOfCycle:
+                typeof e.metadata?.dayOfCycle === 'number' ? e.metadata.dayOfCycle : undefined,
+              currentStreak:
+                typeof e.metadata?.currentStreak === 'number'
+                  ? e.metadata.currentStreak
+                  : undefined,
+            }
+          : {}),
       };
     });
 

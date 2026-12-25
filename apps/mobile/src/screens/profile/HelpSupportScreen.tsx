@@ -4,6 +4,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -15,10 +16,16 @@ import {
   MessageCircle,
   Mail,
   Clock,
+  Send,
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
 import { getPublicAppConfigApi } from '../../services/api/features.api';
+import {
+  createSupportTicketApi,
+  listMySupportTicketsApi,
+} from '../../services/api/newFeatures.api';
+import { appAlert } from '../../utils/feedback';
 
 export const HelpSupportScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -28,6 +35,15 @@ export const HelpSupportScreen: React.FC = () => {
     email: 'support@adpayon.com',
     timings: '10:00 AM - 7:00 PM (सोमवार - शनिवार)',
   });
+  const [tickets, setTickets] = useState<any[]>([]);
+  const [category, setCategory] = useState('WALLET_POINTS');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadTickets = () => {
+    listMySupportTicketsApi().then(setTickets).catch(() => {});
+  };
 
   useEffect(() => {
     getPublicAppConfigApi()
@@ -41,7 +57,31 @@ export const HelpSupportScreen: React.FC = () => {
         }
       })
       .catch(() => {});
+    loadTickets();
   }, []);
+
+  const handleSubmitTicket = async () => {
+    if (subject.trim().length < 3 || message.trim().length < 10) {
+      appAlert('Support Inquiry', 'Enter a subject (3+ chars) and describe your issue (10+ chars).');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await createSupportTicketApi({
+        category,
+        subject: subject.trim(),
+        message: message.trim(),
+      });
+      setSubject('');
+      setMessage('');
+      loadTickets();
+      appAlert('Ticket Submitted', res.message || 'Your support request has been logged.');
+    } catch (err: any) {
+      appAlert('Error', err?.message || 'Unable to submit support ticket.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const faqs = [
     {
@@ -107,6 +147,67 @@ export const HelpSupportScreen: React.FC = () => {
           </View>
         </View>
 
+        {/* Submit Support Inquiry Ticket */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Submit Support Ticket</Text>
+          <Text style={styles.cardSubtitle}>Track official resolution directly inside the app</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+            {['WALLET_POINTS', 'TASKS', 'ACCOUNT', 'MEETINGS', 'ACADEMY', 'OTHER'].map((cat) => (
+              <TouchableOpacity
+                key={cat}
+                onPress={() => setCategory(cat)}
+                style={[styles.catChip, category === cat && styles.catChipActive]}
+              >
+                <Text style={[styles.catChipText, category === cat && { color: '#FFFFFF' }]}>
+                  {cat.replace('_', ' ')}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+          <TextInput
+            placeholder="Subject (e.g. Attendance or task verification query)"
+            value={subject}
+            onChangeText={setSubject}
+            style={styles.input}
+          />
+          <TextInput
+            placeholder="Describe your question or issue (at least 10 characters)"
+            multiline
+            numberOfLines={3}
+            value={message}
+            onChangeText={setMessage}
+            style={[styles.input, { minHeight: 74, textAlignVertical: 'top' }]}
+          />
+          <TouchableOpacity
+            onPress={handleSubmitTicket}
+            disabled={submitting}
+            style={styles.ticketSubmitBtn}
+          >
+            <Send size={15} color="#FFFFFF" />
+            <Text style={styles.ticketSubmitText}>
+              {submitting ? 'Submitting...' : 'Submit Ticket'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {tickets.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>My Support Tickets ({tickets.length})</Text>
+            {tickets.map((t) => (
+              <View key={t.id} style={styles.ticketItem}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={styles.ticketNum}>{t.ticketNumber}</Text>
+                  <Text style={styles.ticketStatus}>{t.status}</Text>
+                </View>
+                <Text style={styles.faqQ}>{t.subject}</Text>
+                {t.adminReply ? (
+                  <Text style={styles.adminReply}>Reply: {t.adminReply}</Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        )}
+
         {/* FAQs */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Frequently Asked Questions (FAQ)</Text>
@@ -168,4 +269,14 @@ const styles = StyleSheet.create({
   faqBorder: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
   faqQ: { fontSize: 13.5, fontWeight: '800', color: '#211A35' },
   faqA: { fontSize: 12, color: '#475569', lineHeight: 18 },
+  catChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#F8FAFC' },
+  catChipActive: { backgroundColor: '#7C3AED', borderColor: '#7C3AED' },
+  catChipText: { fontSize: 11, fontWeight: '700', color: '#475569' },
+  input: { borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13, color: '#0F172A' },
+  ticketSubmitBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#7C3AED', borderRadius: 12, paddingVertical: 11 },
+  ticketSubmitText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
+  ticketItem: { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 10, gap: 3 },
+  ticketNum: { fontSize: 11, fontWeight: '800', color: '#7C3AED' },
+  ticketStatus: { fontSize: 10.5, fontWeight: '800', color: '#334155', backgroundColor: '#F1F5F9', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
+  adminReply: { fontSize: 12, color: '#059669', fontWeight: '600' },
 });

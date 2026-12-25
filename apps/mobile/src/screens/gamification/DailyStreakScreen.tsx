@@ -22,7 +22,7 @@ import { useWalletStore } from '../../store/walletStore';
 export const DailyStreakScreen: React.FC = () => {
   const { t } = useTranslation();
   const { updateUser } = useAuthStore();
-  const { fetchSummary } = useWalletStore();
+  const { fetchSummary, fetchTransactions } = useWalletStore();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -59,23 +59,25 @@ export const DailyStreakScreen: React.FC = () => {
     try {
       setClaiming(true);
       const res = await claimAttendanceApi();
+      await Promise.all([loadStatus(), fetchSummary(), fetchTransactions()]);
       appAlert(
         'Attendance Claimed! 🔥',
-        `${res.message}\n+${res.pointsAwarded} points (${formatUsd(res.usdValue)} USD) added to your ledger.`
+        `${res.message}\n+${res.pointsAwarded} points added to your wallet ledger.`
       );
-      // Reload server status and refresh wallet balance
-      await Promise.all([loadStatus(), fetchSummary()]);
     } catch (err: any) {
+      await Promise.all([loadStatus(), fetchSummary(), fetchTransactions()]).catch(() => {});
       appAlert('Claim Failed', err.message || 'Unable to record attendance. Please try again.');
     } finally {
       setClaiming(false);
     }
   };
 
+  const isEnabled = status?.enabled !== false;
   const currentStreak = status?.currentStreak || 0;
   const isClaimedToday = status?.claimedToday || false;
-  const todayPoints = status?.todayPoints || 10;
-  const todayUsd = status?.todayUsd || 0.01;
+  const todayPoints = status?.todayPoints ?? 0;
+  const todayUsd = status?.todayUsd ?? 0;
+  const totalCycleReward = status?.totalCycleReward ?? 0;
   const cycleDays: DailyAttendanceDay[] = status?.cycleDays || [];
 
   return (
@@ -111,21 +113,23 @@ export const DailyStreakScreen: React.FC = () => {
               <Text style={styles.streakNumber}>{currentStreak} Days</Text>
               <Text style={styles.streakSub}>Active Attendance Streak</Text>
               <Text style={styles.streakDesc}>
-                Check in consecutively for 7 days to unlock a special 250 points ($0.25 USD) milestone reward!
+                Check in consecutively for 7 days to earn up to {totalCycleReward.toLocaleString()} total cycle points!
               </Text>
 
               <Button
                 title={
                   claiming
                     ? 'Claiming...'
+                    : !isEnabled
+                    ? 'Attendance Paused by Admin'
                     : isClaimedToday
                     ? '✓ Claimed for Today'
                     : `🎁 Claim Today (+${todayPoints} pts / ${formatUsd(todayUsd)})`
                 }
                 onPress={handleClaim}
-                variant={isClaimedToday ? 'secondary' : 'primary'}
+                variant={isClaimedToday || !isEnabled ? 'secondary' : 'primary'}
                 size="lg"
-                disabled={isClaimedToday || claiming}
+                disabled={!isEnabled || isClaimedToday || claiming}
                 style={styles.claimBtn}
               />
             </Card>
@@ -161,16 +165,16 @@ export const DailyStreakScreen: React.FC = () => {
             <Card variant="default" style={styles.rulesCard}>
               <Text style={styles.rulesTitle}>Streak Continuity Rules</Text>
               <Text style={styles.ruleItem}>
-                • Attendance is determined strictly by the server clock in UTC daily.
+                • Attendance resets daily at 12:00 AM midnight IST (Asia/Kolkata) by server clock.
               </Text>
               <Text style={styles.ruleItem}>
-                • Missing a calendar day resets your active streak back to Day 1.
+                • Completing Day 7 starts a fresh 7-day cycle on the next check-in.
               </Text>
               <Text style={styles.ruleItem}>
-                • Each attendance check-in is credited transactionally into your immutable wallet ledger.
+                • Missing a calendar day resets your streak to Day 1 without affecting saved wallet points.
               </Text>
               <Text style={styles.ruleItem}>
-                • Attempting to alter phone time or reload will not bypass server checks.
+                • Each check-in is posted atomically into your wallet ledger under Daily Attendance.
               </Text>
             </Card>
           </>

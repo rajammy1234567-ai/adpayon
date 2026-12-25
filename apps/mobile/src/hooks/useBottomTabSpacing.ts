@@ -5,14 +5,13 @@ export const FLOATING_TAB_BAR_BASE_OFFSET = 12;
 export const FLOATING_TAB_BAR_RAISE_OFFSET = 8; // Raised by +8dp per layout specification
 
 /**
- * Calculates dynamic bottom padding for screens with a floating bottom tab bar.
- * Derives spacing from actual floating tab bar height, raised bottom position,
- * safe area insets (gesture / 3-button nav), and custom additional clearance.
+ * Calculates dynamic bottom padding for screens inside AppTabs.
+ * Since the tab bar is docked below the viewport, only clearance for the
+ * slightly raised center Earn button plus visual breathing room is needed.
  */
 export function useBottomTabSpacing(extraPadding: number = 16): number {
   const insets = useSafeAreaInsets();
-  const bottomOffset = Math.max(insets.bottom, FLOATING_TAB_BAR_BASE_OFFSET) + FLOATING_TAB_BAR_RAISE_OFFSET;
-  return FLOATING_TAB_BAR_HEIGHT + bottomOffset + extraPadding;
+  return Math.max(insets.bottom, 16) + extraPadding + 16;
 }
 
 /**
@@ -20,5 +19,5 @@ export function useBottomTabSpacing(extraPadding: number = 16): number {
  */
 export function useScreenBottomSpacing(extraPadding: number = 24): number {
   const insets = useSafeAreaInsets();
-  return Math.max(insets.bottom, 16) + extraPadding;
+  return Math.max(insets.bottom, 20) + extraPadding;
 }

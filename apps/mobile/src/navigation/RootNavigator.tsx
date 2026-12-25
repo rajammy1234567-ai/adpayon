@@ -3,12 +3,11 @@ import { Linking } from 'react-native';
 import { DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { THEME } from '../constants/theme';
-import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
-import { IntroScreen } from '../screens/auth/IntroScreen';
 import { OTPLoginScreen } from '../screens/auth/OTPLoginScreen';
 import { OTPVerifyScreen } from '../screens/auth/OTPVerifyScreen';
 import { SignupScreen } from '../screens/auth/SignupScreen';
 import { SplashScreen } from '../screens/auth/SplashScreen';
+import { StagingReviewerScreen } from '../screens/auth/StagingReviewerScreen';
 import { DailyStreakScreen } from '../screens/gamification/DailyStreakScreen';
 import { PlayAndEarnScreen } from '../screens/gamification/PlayAndEarnScreen';
 import { VideoWallScreen } from '../screens/earn/VideoWallScreen';
@@ -38,6 +37,12 @@ import { ReferralInviteScreen } from '../screens/referral/ReferralInviteScreen';
 import { MobileRechargeScreen } from '../screens/utility/MobileRechargeScreen';
 import { ShoppingCashbackScreen } from '../screens/utility/ShoppingCashbackScreen';
 import { LiveMeetingsScreen } from '../screens/meetings/LiveMeetingsScreen';
+import { SocialMediaScreen } from '../screens/social/SocialMediaScreen';
+import { BusinessPromotionScreen } from '../screens/business/BusinessPromotionScreen';
+import { AcademyScreen } from '../screens/academy/AcademyScreen';
+import { AcademyCourseScreen } from '../screens/academy/AcademyCourseScreen';
+import { MarketingMaterialsScreen } from '../screens/marketing/MarketingMaterialsScreen';
+import { FinancialCatalogueScreen } from '../screens/financial/FinancialCatalogueScreen';
 import { VideoWatchTaskScreen } from '../screens/earn/VideoWatchTaskScreen';
 import { YouTubeLearningTaskScreen } from '../screens/earn/YouTubeLearningTaskScreen';
 import { ArticleReadTaskScreen } from '../screens/earn/ArticleReadTaskScreen';
@@ -80,7 +85,8 @@ const AppNavTheme = {
 };
 
 export const RootNavigator: React.FC = () => {
-  const { isAuthenticated, isInitialized, user } = useAuthStore();
+  const { isAuthenticated, isInitialized } = useAuthStore();
+  const isProduction = process.env.EXPO_PUBLIC_APP_ENV === 'production';
 
   useEffect(() => {
     captureInitialReferralAttribution().catch(() => {});
@@ -119,26 +125,24 @@ export const RootNavigator: React.FC = () => {
           // 1. App Launch & Session Rehydration Phase
           <Stack.Screen name="Splash" component={SplashScreen} />
         ) : !isAuthenticated ? (
-          // 2. Unauthenticated Auth Flow (Zero authenticated screens in memory or back stack)
+          // 2. Unauthenticated OTP-First Auth Flow (Zero authenticated screens in memory or back stack)
           <Stack.Group>
-            <Stack.Screen name="Intro" component={IntroScreen} />
             <Stack.Screen name="OTPLogin" component={OTPLoginScreen} />
-            <Stack.Screen name="Signup" component={SignupScreen} />
             <Stack.Screen name="OTPVerify" component={OTPVerifyScreen} />
-            <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+            <Stack.Screen name="Signup" component={SignupScreen} />
+            <Stack.Screen name="TermsConditions" component={TermsConditionsScreen} />
+            <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
+            {!isProduction ? (
+              <Stack.Screen name="StagingReviewer" component={StagingReviewerScreen} />
+            ) : null}
           </Stack.Group>
         ) : (
-          // 3. Authenticated App Flow (Zero auth/login screens in memory or back history)
+          // 3. Authenticated App Flow (Direct to Home; zero mandatory onboarding gates)
           <Stack.Group>
-            {user && !user.dashboardUnlocked ? (
-              <Stack.Screen name="OnboardingChallenges" component={ChallengeListScreen} />
-            ) : null}
             <Stack.Screen name="MainTabs" component={AppTabs} />
             <Stack.Screen name="OfferDetails" component={OfferDetailsScreen} />
             <Stack.Screen name="CampaignDetail" component={CampaignDetailScreen} />
-            {user?.dashboardUnlocked ? (
-              <Stack.Screen name="OnboardingChallenges" component={ChallengeListScreen} />
-            ) : null}
+            <Stack.Screen name="OnboardingChallenges" component={ChallengeListScreen} />
             <Stack.Screen name="MyAccount" component={ProfileSettingsScreen} />
             <Stack.Screen name="EditProfile" component={EditProfileScreen} />
             <Stack.Screen name="Withdraw" component={WithdrawScreen} />
@@ -168,6 +172,12 @@ export const RootNavigator: React.FC = () => {
             <Stack.Screen name="MobileRecharge" component={MobileRechargeScreen} />
             <Stack.Screen name="ShoppingCashback" component={ShoppingCashbackScreen} />
             <Stack.Screen name="LiveMeetings" component={LiveMeetingsScreen} />
+            <Stack.Screen name="SocialMedia" component={SocialMediaScreen} />
+            <Stack.Screen name="BusinessPromotion" component={BusinessPromotionScreen} />
+            <Stack.Screen name="Academy" component={AcademyScreen} />
+            <Stack.Screen name="AcademyCourse" component={AcademyCourseScreen} />
+            <Stack.Screen name="MarketingMaterials" component={MarketingMaterialsScreen} />
+            <Stack.Screen name="FinancialCatalogue" component={FinancialCatalogueScreen} />
             <Stack.Screen name="KycUpload" component={KycUploadScreen} />
             <Stack.Screen name="VideoWatchTask" component={VideoWatchTaskScreen} />
             <Stack.Screen name="YouTubeLearningTask" component={YouTubeLearningTaskScreen} />

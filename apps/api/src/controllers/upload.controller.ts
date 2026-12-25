@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import multer from 'multer';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
+import { SocialMediaSubmission } from '../models';
 import {
   uploadProofToGridFS,
   getProofFromGridFS,
@@ -110,11 +111,22 @@ export async function getProof(req: AuthenticatedRequest, res: Response): Promis
       return;
     }
 
-    // Authorization check: Submitter OR Admin
+    // Authorization check: Submitter OR Full Admin OR Scoped Social Media Sub-Admin for social proof
     const isOwner = proof.metadata?.userId === currentUser._id.toString();
     const isAdmin = currentUser.role === 'ADMIN';
+    let isAuthorizedSubAdmin = false;
+    if (
+      currentUser.role === 'SUB_ADMIN' &&
+      Array.isArray(currentUser.subAdminPermissions) &&
+      currentUser.subAdminPermissions.includes('SOCIAL_MEDIA_REVIEW')
+    ) {
+      const socialProofExists = await SocialMediaSubmission.exists({
+        proofImageUrl: { $regex: fileId },
+      });
+      isAuthorizedSubAdmin = Boolean(socialProofExists);
+    }
 
-    if (!isOwner && !isAdmin) {
+    if (!isOwner && !isAdmin && !isAuthorizedSubAdmin) {
       res.status(403).json({
         success: false,
         error: {

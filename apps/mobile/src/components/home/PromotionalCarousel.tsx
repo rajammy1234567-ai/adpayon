@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { SponsoredBannerItem } from '@adpayon/shared';
 import { RootStackParamList } from '../../navigation/types';
@@ -13,22 +13,24 @@ export const PromotionalCarousel: React.FC = () => {
   const [heroBanners, setHeroBanners] = useState<SponsoredBannerItem[]>([]);
   const [loaded, setLoaded] = useState(false);
 
-  useEffect(() => {
-    let mounted = true;
-    getSponsoredBannersApi('HOME_CAROUSEL')
-      .then((list) => {
-        if (mounted) setHeroBanners(list || []);
-      })
-      .catch(() => {
-        if (mounted) setHeroBanners([]);
-      })
-      .finally(() => {
-        if (mounted) setLoaded(true);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let mounted = true;
+      getSponsoredBannersApi('HOME_CAROUSEL')
+        .then((list) => {
+          if (mounted) setHeroBanners(list || []);
+        })
+        .catch(() => {
+          if (mounted) setHeroBanners([]);
+        })
+        .finally(() => {
+          if (mounted) setLoaded(true);
+        });
+      return () => {
+        mounted = false;
+      };
+    }, [])
+  );
 
   if (!loaded || heroBanners.length === 0) {
     return null;

@@ -11,12 +11,16 @@ import {
   adminSearchMeetingUsers,
   adminUpdateMeeting,
   getCustomerMeetings,
+  postCustomerHostDownlineMeeting,
+  submitMeetingAttendanceCode,
 } from '../controllers/meeting.controller';
 
 export const meetingRouter = Router();
 
 // Customer routes
 meetingRouter.get('/meetings', requireAuth, getCustomerMeetings);
+meetingRouter.post('/meetings/downline', requireAuth, postCustomerHostDownlineMeeting);
+meetingRouter.post('/meetings/:id/attendance', requireAuth, submitMeetingAttendanceCode);
 
 // Admin routes
 meetingRouter.get('/admin/meetings', requireAdmin, adminListMeetings);

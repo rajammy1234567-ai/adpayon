@@ -29,6 +29,14 @@ import { AdvertiserManagement } from './pages/AdvertiserManagement';
 import { AdvertiserPortal } from './pages/AdvertiserPortal';
 import { RechargeManagement } from './pages/RechargeManagement';
 import { MeetingsManagement } from './pages/MeetingsManagement';
+import { DailyAttendanceSettings } from './pages/DailyAttendanceSettings';
+import { SocialMediaManagement } from './pages/SocialMediaManagement';
+import { AcademyManagement } from './pages/AcademyManagement';
+import { MarketingMaterialsManagement } from './pages/MarketingMaterialsManagement';
+import { SupportAndFinancialManagement } from './pages/SupportAndFinancialManagement';
+import { FeatureControlsManagement } from './pages/FeatureControlsManagement';
+import { Offer18Management } from './pages/Offer18Management';
+import { SubAdminManagement } from './pages/SubAdminManagement';
 import { Loader2 } from 'lucide-react';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -86,6 +94,14 @@ export const App: React.FC = () => {
             <Route path="cashback" element={<CashbackManagement />} />
             <Route path="videos" element={<VideosManagement />} />
             <Route path="meetings" element={<MeetingsManagement />} />
+            <Route path="attendance" element={<DailyAttendanceSettings />} />
+            <Route path="social-media" element={<SocialMediaManagement />} />
+            <Route path="academy" element={<AcademyManagement />} />
+            <Route path="marketing-materials" element={<MarketingMaterialsManagement />} />
+            <Route path="support-financial" element={<SupportAndFinancialManagement />} />
+            <Route path="module-controls" element={<FeatureControlsManagement />} />
+            <Route path="offer18" element={<Offer18Management />} />
+            <Route path="sub-admins" element={<SubAdminManagement />} />
             <Route path="referrals" element={<ReferralManagement />} />
             <Route path="ads" element={<AdManagement />} />
             <Route path="notifications" element={<NotificationsManagement />} />

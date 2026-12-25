@@ -25,6 +25,10 @@ import {
   Trash2,
   ChevronRight,
   Award,
+  GraduationCap,
+  FolderKanban,
+  Briefcase,
+  Landmark,
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
@@ -92,6 +96,15 @@ export const ProfileSettingsScreen: React.FC = () => {
         { id: 'kyc', label: 'KYC Verification', Icon: ShieldCheck, badge: user?.isKycVerified ? 'VERIFIED' : 'PENDING', onPress: () => navigation.navigate('KycUpload') },
         { id: 'withdraw', label: 'Withdraw', Icon: ArrowUpRight, onPress: () => navigation.navigate('Withdraw') },
         { id: 'password', label: 'Change Password', Icon: KeyRound, onPress: () => navigation.navigate('ChangePassword') },
+      ],
+    },
+    {
+      id: 'growth',
+      items: [
+        { id: 'academy', label: 'ADPAYON Academy', Icon: GraduationCap, onPress: () => navigation.navigate('Academy') },
+        { id: 'materials', label: 'Marketing Kit & QR', Icon: FolderKanban, onPress: () => navigation.navigate('MarketingMaterials') },
+        { id: 'business', label: 'Business Promotion', Icon: Briefcase, onPress: () => navigation.navigate('BusinessPromotion') },
+        { id: 'financial', label: 'Financial Catalogue Preview', Icon: Landmark, badge: 'PREVIEW', onPress: () => navigation.navigate('FinancialCatalogue') },
       ],
     },
     {

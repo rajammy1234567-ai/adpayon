@@ -9,6 +9,8 @@ import {
   createAuthSession,
   rotateAuthSession,
   revokeAuthSessionByToken,
+  generateRegistrationToken,
+  verifyRegistrationToken,
 } from '../services/tokenService';
 import { DevOtpProvider } from '../services/sms/devOtpProvider';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
@@ -80,14 +82,21 @@ const registerSchema = z.object({
 
 const sendOtpSchema = z.object({
   mobile: z.string().trim(),
-  purpose: z.enum(['REGISTRATION', 'LOGIN', 'PASSWORD_RESET']),
+  purpose: z.enum(['REGISTRATION', 'LOGIN', 'PASSWORD_RESET', 'AUTH']),
 });
 
 const verifyOtpSchema = z.object({
   mobile: z.string().trim(),
   otp: z.string().trim().length(6, 'Verification code must be 6 digits'),
-  purpose: z.enum(['REGISTRATION', 'LOGIN', 'PASSWORD_RESET']),
+  purpose: z.enum(['REGISTRATION', 'LOGIN', 'PASSWORD_RESET', 'AUTH']),
   requestId: z.string().trim().optional(),
+});
+
+const completeOtpRegistrationSchema = z.object({
+  registrationToken: z.string().trim().min(20, 'Invalid registration session token'),
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
+  sponsorReferralCode: z.string().trim().optional(),
+  acceptTerms: z.boolean().refine((val) => val === true, 'You must accept Terms & Conditions and Privacy Policy'),
 });
 
 const resetPasswordSchema = z.object({
@@ -411,6 +420,8 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  const canDiscloseTestOtp = isStagingTestAllowed(normalizedMobile);
+
   res.status(200).json({
     success: true,
     message: 'Verification code dispatched successfully.',
@@ -418,6 +429,7 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
       mobile: normalizedMobile,
       requestId: result.requestId,
       cooldownSeconds: result.cooldownSeconds ?? 60,
+      ...(canDiscloseTestOtp && result.rawOtp ? { testOtp: result.rawOtp } : {}),
     },
   });
 }
@@ -595,10 +607,282 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  if (parsed.data.purpose === 'AUTH') {
+    const existingUser = await User.findOne({ mobile: normalizedMobile });
+
+    if (existingUser && existingUser.status === 'ACTIVE') {
+      existingUser.mobileVerified = true;
+      existingUser.mobileVerifiedAt = new Date();
+      await existingUser.save();
+
+      const tokens = await createAuthSession(
+        existingUser._id,
+        existingUser.role,
+        existingUser.mobile || normalizedMobile,
+        req.headers['user-agent'],
+        req.ip
+      );
+
+      res.status(200).json({
+        success: true,
+        message: 'Login verified successfully.',
+        data: {
+          isNewUser: false,
+          tokens,
+          user: sanitizeUser(existingUser),
+        },
+      });
+      return;
+    }
+
+    if (existingUser && (existingUser.status === 'SUSPENDED' || existingUser.status === 'BANNED')) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'ACCOUNT_SUSPENDED',
+          message: `Account is currently ${existingUser.status.toLowerCase()}. Access denied.`,
+        },
+      });
+      return;
+    }
+
+    // New user or incomplete PENDING_VERIFICATION registration: issue short-lived registration token
+    const registrationToken = generateRegistrationToken(normalizedMobile);
+    res.status(200).json({
+      success: true,
+      message: 'Mobile number verified. Complete your profile to finish registration.',
+      data: {
+        isNewUser: true,
+        mobile: normalizedMobile,
+        registrationToken,
+        ...(existingUser?.name ? { existingName: existingUser.name } : {}),
+      },
+    });
+    return;
+  }
+
   // Default purpose response (e.g. PASSWORD_RESET validation)
   res.status(200).json({
     success: true,
     message: 'Verification code confirmed.',
+  });
+}
+
+/**
+ * POST /api/auth/otp/complete-registration
+ * Completes registration for a new user after OTP verification,
+ * collecting name, optional referral attribution, and explicit Terms & Privacy consent.
+ */
+export async function completeOtpRegistration(req: Request, res: Response): Promise<void> {
+  const parsed = completeOtpRegistrationSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: parsed.error.issues[0]?.message || 'Invalid registration details.',
+        details: parsed.error.format(),
+      },
+    });
+    return;
+  }
+
+  const verified = verifyRegistrationToken(parsed.data.registrationToken);
+  if (!verified) {
+    res.status(401).json({
+      success: false,
+      error: {
+        code: 'INVALID_REGISTRATION_TOKEN',
+        message: 'Verification session expired. Please verify your mobile number again.',
+      },
+    });
+    return;
+  }
+
+  let normalizedMobile: string;
+  try {
+    normalizedMobile = normalizeIndianMobile(verified.mobile);
+  } catch (err: any) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_MOBILE', message: err.message },
+    });
+    return;
+  }
+
+  const { name, sponsorReferralCode } = parsed.data;
+  const now = new Date();
+
+  const existingUser = await User.findOne({ mobile: normalizedMobile });
+  if (existingUser) {
+    if (existingUser.status === 'ACTIVE') {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'MOBILE_EXISTS',
+          message: 'An account with this mobile number already exists.',
+        },
+      });
+      return;
+    }
+
+    if (existingUser.status !== 'PENDING_VERIFICATION') {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'ACCOUNT_SUSPENDED',
+          message: `Account is currently ${existingUser.status.toLowerCase()}. Access denied.`,
+        },
+      });
+      return;
+    }
+
+    // Complete PENDING_VERIFICATION user atomically
+    let resolvedSponsorId: mongoose.Types.ObjectId | null = existingUser.sponsorId || null;
+    if (!resolvedSponsorId && sponsorReferralCode && sponsorReferralCode.trim() !== '') {
+      try {
+        const resolved = await resolveAndValidateSponsorForRegistration({
+          sponsorReferralCode,
+          existingUser,
+        });
+        if (resolved.sponsorId) {
+          await assignSponsorAtomically(existingUser._id, resolved.sponsorId, resolved.ancestors);
+          resolvedSponsorId = resolved.sponsorId;
+        }
+      } catch (err: any) {
+        if (err instanceof ReferralValidationError) {
+          res.status(err.status).json({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+          return;
+        }
+        throw err;
+      }
+    }
+
+    const activatedUser = await User.findOneAndUpdate(
+      { _id: existingUser._id, status: 'PENDING_VERIFICATION' },
+      {
+        $set: {
+          name,
+          status: 'ACTIVE',
+          mobileVerified: true,
+          mobileVerifiedAt: now,
+        },
+      },
+      { new: true }
+    );
+
+    if (!activatedUser) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'MOBILE_EXISTS',
+          message: 'An account with this mobile number already exists.',
+        },
+      });
+      return;
+    }
+
+    if (activatedUser.sponsorId) {
+      await User.findByIdAndUpdate(activatedUser.sponsorId, { $inc: { directReferralsCount: 1 } });
+      await notifyReferralJoined({
+        sponsorUserId: activatedUser.sponsorId,
+        newUserId: activatedUser._id,
+        newUserName: activatedUser.name,
+      });
+    }
+
+    const tokens = await createAuthSession(
+      activatedUser._id,
+      activatedUser.role,
+      activatedUser.mobile || normalizedMobile,
+      req.headers['user-agent'],
+      req.ip
+    );
+
+    res.status(201).json({
+      success: true,
+      message: 'Registration completed successfully.',
+      data: {
+        tokens,
+        user: sanitizeUser(activatedUser),
+      },
+    });
+    return;
+  }
+
+  // Brand-new user: validate optional sponsor referral code
+  let sponsorId: mongoose.Types.ObjectId | null = null;
+  let ancestors: mongoose.Types.ObjectId[] = [];
+  if (sponsorReferralCode && sponsorReferralCode.trim() !== '') {
+    try {
+      const resolved = await resolveAndValidateSponsorForRegistration({ sponsorReferralCode });
+      sponsorId = resolved.sponsorId;
+      ancestors = resolved.ancestors;
+    } catch (err: any) {
+      if (err instanceof ReferralValidationError) {
+        res.status(err.status).json({
+          success: false,
+          error: { code: err.code, message: err.message },
+        });
+        return;
+      }
+      throw err;
+    }
+  }
+
+  const randomPassword = crypto.randomBytes(24).toString('hex') + 'A1!';
+  const passwordHash = await hashPassword(randomPassword);
+
+  let referralCode = generateReferralCode();
+  while (await User.findOne({ referralCode })) {
+    referralCode = generateReferralCode();
+  }
+
+  const newUser = await User.create({
+    mobile: normalizedMobile,
+    name,
+    passwordHash,
+    role: 'USER',
+    status: 'ACTIVE',
+    mobileVerified: true,
+    mobileVerifiedAt: now,
+    referralCode,
+    sponsorId,
+    ancestors,
+    directReferralsCount: 0,
+    metadata: {
+      language: 'en',
+      kycStatus: 'NOT_SUBMITTED',
+    },
+  });
+
+  if (sponsorId) {
+    await User.findByIdAndUpdate(sponsorId, { $inc: { directReferralsCount: 1 } });
+    await notifyReferralJoined({
+      sponsorUserId: sponsorId,
+      newUserId: newUser._id,
+      newUserName: newUser.name,
+    });
+  }
+
+  const tokens = await createAuthSession(
+    newUser._id,
+    newUser.role,
+    newUser.mobile || normalizedMobile,
+    req.headers['user-agent'],
+    req.ip
+  );
+
+  res.status(201).json({
+    success: true,
+    message: 'Registration completed successfully.',
+    data: {
+      tokens,
+      user: sanitizeUser(newUser),
+    },
   });
 }
 

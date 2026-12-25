@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { appAlert } from '../../utils/feedback';
 import {
   ActivityIndicator,
@@ -7,25 +7,31 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Calendar, Check } from 'lucide-react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { Calendar, Check, RefreshCw } from 'lucide-react-native';
 import { AttendanceStatusResponse, DailyAttendanceDay } from '@adpayon/shared';
 import { getAttendanceStatusApi, claimAttendanceApi } from '../../services/api/features.api';
 import { useAuthStore } from '../../store/authStore';
 import { useWalletStore } from '../../store/walletStore';
 
-export const HomeDailyAttendanceCard: React.FC = () => {
+interface HomeDailyAttendanceCardProps {
+  refreshSignal?: number;
+}
+
+export const HomeDailyAttendanceCard: React.FC<HomeDailyAttendanceCardProps> = ({
+  refreshSignal = 0,
+}) => {
   const { updateUser } = useAuthStore();
-  const { fetchSummary, availablePoints } = useWalletStore();
+  const { fetchSummary, fetchTransactions } = useWalletStore();
 
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<AttendanceStatusResponse | null>(null);
 
-  // Points per day matching the video: D1: 5, D2: 10, D3: 15, D4: 20, D5: 25, D6: 30, D7: 50
-  const defaultDayCoins = [5, 10, 15, 20, 25, 30, 50];
-
-  const loadStatus = async () => {
+  const loadStatus = useCallback(async () => {
     try {
+      setLoadError(null);
       const data = await getAttendanceStatusApi();
       if (data) {
         setStatus(data);
@@ -33,33 +39,22 @@ export const HomeDailyAttendanceCard: React.FC = () => {
           updateUser({ streakCount: data.currentStreak });
         }
       }
-    } catch {
-      // Local fallback
-      setStatus({
-        currentStreak: 1,
-        claimedToday: false,
-        canClaim: true,
-        dayOfCycle: 1,
-        todayPoints: 5,
-        todayUsd: 0.05,
-        cycleDays: [
-          { day: 1, points: 5, usdValue: 0.05, isClaimed: false, isToday: true, isLocked: false },
-          { day: 2, points: 10, usdValue: 0.1, isClaimed: false, isToday: false, isLocked: true },
-          { day: 3, points: 15, usdValue: 0.15, isClaimed: false, isToday: false, isLocked: true },
-          { day: 4, points: 20, usdValue: 0.2, isClaimed: false, isToday: false, isLocked: true },
-          { day: 5, points: 25, usdValue: 0.25, isClaimed: false, isToday: false, isLocked: true },
-          { day: 6, points: 30, usdValue: 0.3, isClaimed: false, isToday: false, isLocked: true },
-          { day: 7, points: 50, usdValue: 0.5, isClaimed: false, isToday: false, isLocked: true },
-        ],
-      });
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to load attendance schedule.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [updateUser]);
 
   useEffect(() => {
     loadStatus();
-  }, []);
+  }, [loadStatus, refreshSignal]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadStatus();
+    }, [loadStatus])
+  );
 
   const handleClaim = async () => {
     if (!status?.canClaim || status?.claimedToday || claiming) return;
@@ -67,23 +62,85 @@ export const HomeDailyAttendanceCard: React.FC = () => {
     try {
       setClaiming(true);
       const res = await claimAttendanceApi();
-      const pts = res.pointsAwarded || status.todayPoints || 5;
+      const pts = res.pointsAwarded ?? status.todayPoints ?? 0;
+
+      // Refresh attendance status, home/header balance, and wallet history immediately
+      await Promise.all([loadStatus(), fetchSummary(), fetchTransactions()]);
+
       appAlert(
         'बधाई हो! 🎉',
-        `आपकी आज की Attendance दर्ज हो गई है!\n+${pts} Points आपके वॉलेट में जुड़ गए हैं।`
+        pts > 0
+          ? `आपकी आज की Attendance (Day ${res.dayOfCycle}/7) दर्ज हो गई है!\n+${pts} Points आपके वॉलेट में जुड़ गए हैं।`
+          : `आपकी आज की Attendance (Day ${res.dayOfCycle}/7) दर्ज हो गई है!`
       );
-      await Promise.all([loadStatus(), fetchSummary()]);
     } catch (err: any) {
+      await Promise.all([loadStatus(), fetchSummary(), fetchTransactions()]).catch(() => {});
       appAlert('Attendance Notice', err?.message || 'Unable to claim daily attendance right now.');
     } finally {
       setClaiming(false);
     }
   };
 
-  const isClaimedToday = status?.claimedToday || false;
-  const dayOfCycle = status?.dayOfCycle || 1;
-  const todayCoins = status?.todayPoints ?? defaultDayCoins[dayOfCycle - 1] ?? 5;
-  const nextDay = Math.min(dayOfCycle + 1, 7);
+  if (loading && !status) {
+    return (
+      <View style={styles.card}>
+        <View style={styles.headerRow}>
+          <View style={styles.headerLeft}>
+            <View style={styles.calIconBox}>
+              <Calendar size={18} color="#D97706" />
+            </View>
+            <View>
+              <Text style={styles.title}>Daily Attendance</Text>
+              <Text style={styles.subtitle}>रोज़ आओ, streak बढ़ाओ</Text>
+            </View>
+          </View>
+        </View>
+        <View style={styles.stateBox}>
+          <ActivityIndicator size="small" color="#7C3AED" />
+          <Text style={styles.stateText}>Syncing attendance schedule...</Text>
+        </View>
+      </View>
+    );
+  }
+
+  if (!status || loadError) {
+    return (
+      <View style={styles.card}>
+        <View style={styles.headerRow}>
+          <View style={styles.headerLeft}>
+            <View style={styles.calIconBox}>
+              <Calendar size={18} color="#D97706" />
+            </View>
+            <View>
+              <Text style={styles.title}>Daily Attendance</Text>
+              <Text style={styles.subtitle}>रोज़ आओ, streak बढ़ाओ</Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => {
+              setLoading(true);
+              loadStatus();
+            }}
+            style={styles.retryBtn}
+          >
+            <RefreshCw size={13} color="#7C3AED" />
+            <Text style={styles.retryBtnText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.errorText}>
+          {loadError || 'Attendance schedule unavailable. Tap Retry.'}
+        </Text>
+      </View>
+    );
+  }
+
+  const isEnabled = status.enabled !== false;
+  const isClaimedToday = status.claimedToday;
+  const dayOfCycle = status.dayOfCycle || 1;
+  const todayPoints = status.todayPoints ?? 0;
+  const cycleDays: DailyAttendanceDay[] = status.cycleDays || [];
+  const nextLabel = dayOfCycle >= 7 ? 'कल नया Cycle (Day 1)' : `कल Day ${dayOfCycle + 1}`;
 
   return (
     <View style={styles.card}>
@@ -104,16 +161,15 @@ export const HomeDailyAttendanceCard: React.FC = () => {
         </View>
       </View>
 
-      {/* 7 Days Strip */}
+      {/* 7 Days Strip loaded dynamically from backend */}
       <View style={styles.daysStrip}>
-        {defaultDayCoins.map((Points, index) => {
-          const dNum = index + 1;
-          const isDone = isClaimedToday ? dNum <= dayOfCycle : dNum < dayOfCycle;
-          const isCurrent = dNum === dayOfCycle && !isClaimedToday;
+        {cycleDays.map((dayItem) => {
+          const isDone = dayItem.isClaimed;
+          const isCurrent = dayItem.isToday && !isClaimedToday;
 
           return (
             <View
-              key={dNum}
+              key={dayItem.day}
               style={[
                 styles.dayCol,
                 isCurrent && styles.dayColCurrent,
@@ -121,7 +177,7 @@ export const HomeDailyAttendanceCard: React.FC = () => {
               ]}
             >
               <Text style={[styles.dayLabel, isCurrent && styles.dayLabelCurrent]}>
-                D{dNum}
+                D{dayItem.day}
               </Text>
               <View
                 style={[
@@ -139,18 +195,24 @@ export const HomeDailyAttendanceCard: React.FC = () => {
                 )}
               </View>
               <Text style={[styles.coinsText, isDone && styles.coinsTextDone]}>
-                {Points}
+                {dayItem.points}
               </Text>
             </View>
           );
         })}
       </View>
 
-      {/* Action / Claimed State */}
-      {isClaimedToday ? (
+      {/* Action / Claimed / Disabled State */}
+      {!isEnabled ? (
+        <View style={styles.disabledBadge}>
+          <Text style={styles.disabledText}>
+            Daily attendance rewards are currently paused by admin.
+          </Text>
+        </View>
+      ) : isClaimedToday ? (
         <View style={styles.completedBadge}>
           <Check size={18} color="#059669" strokeWidth={2.6} />
-          <Text style={styles.completedText}>Attendance लग गई • कल Day {nextDay}</Text>
+          <Text style={styles.completedText}>Attendance लग गई • {nextLabel}</Text>
         </View>
       ) : (
         <TouchableOpacity
@@ -163,7 +225,7 @@ export const HomeDailyAttendanceCard: React.FC = () => {
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
             <Text style={styles.claimButtonText}>
-              आज की Attendance लगाएं • +{todayCoins}
+              आज की Attendance लगाएं • +{todayPoints} Points
             </Text>
           )}
         </TouchableOpacity>
@@ -229,6 +291,38 @@ const styles = StyleSheet.create({
     color: '#D97706',
     fontSize: 11,
     fontWeight: '800',
+  },
+  stateBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 18,
+  },
+  stateText: {
+    fontSize: 12,
+    color: '#716A80',
+    fontWeight: '600',
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F3EFFD',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  retryBtnText: {
+    color: '#7C3AED',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  errorText: {
+    fontSize: 12,
+    color: '#716A80',
+    textAlign: 'center',
+    paddingVertical: 8,
   },
   daysStrip: {
     flexDirection: 'row',
@@ -332,5 +426,21 @@ const styles = StyleSheet.create({
     color: '#059669',
     fontSize: 13.5,
     fontWeight: '800',
+  },
+  disabledBadge: {
+    marginTop: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+  },
+  disabledText: {
+    color: '#64748B',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

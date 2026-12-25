@@ -217,11 +217,12 @@ export interface AdminUser {
   id: string;
   mobile: string;
   name: string;
-  role: 'ADMIN';
+  role: 'ADMIN' | 'SUB_ADMIN';
   status: 'ACTIVE';
   referralCode: string;
   isDemoAdmin?: boolean;
   permissions: string[];
+  subAdminPermissions?: string[];
 }
 
 export interface Pagination {

@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -7,10 +8,11 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   ArrowUpRight,
+  Calendar,
   Clock,
   Sparkles,
   PlaySquare,
@@ -19,8 +21,6 @@ import {
   Disc3,
   Ticket,
   Gamepad2,
-  Gift,
-  CheckCircle2,
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { useWalletStore } from '../../store/walletStore';
@@ -28,6 +28,7 @@ import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
 
 const FILTER_TABS = [
   { id: 'ALL', label: 'All' },
+  { id: 'DAILY_ATTENDANCE', label: 'Attendance' },
   { id: 'VIDEO', label: 'Video' },
   { id: 'NEWS', label: 'News' },
   { id: 'QUIZ', label: 'Quiz' },
@@ -42,6 +43,7 @@ export const WalletScreen: React.FC = () => {
   const { availablePoints, totalEarnedPoints, transactions, fetchSummary, fetchTransactions } = useWalletStore();
 
   const [activeTab, setActiveTab] = useState('ALL');
+  const [refreshing, setRefreshing] = useState(false);
   const scrollRef = useRef<any>(null);
 
   useEffect(() => {
@@ -49,17 +51,40 @@ export const WalletScreen: React.FC = () => {
     fetchTransactions();
   }, [fetchSummary, fetchTransactions]);
 
+  useFocusEffect(
+    useCallback(() => {
+      fetchSummary().catch(() => {});
+      fetchTransactions().catch(() => {});
+    }, [fetchSummary, fetchTransactions])
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([fetchSummary(), fetchTransactions()]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const displayTransactions = transactions;
 
   const filteredTx = displayTransactions.filter((tx: any) => {
     if (activeTab === 'ALL') return true;
     const desc = (tx.description || '').toUpperCase();
     const cat = (tx.sourceCategory || '').toUpperCase();
-    return desc.includes(activeTab) || cat.includes(activeTab);
+    const txType = (tx.type || '').toUpperCase();
+    if (activeTab === 'DAILY_ATTENDANCE') {
+      return txType === 'DAILY_ATTENDANCE' || cat === 'DAILY_ATTENDANCE' || desc.includes('ATTENDANCE');
+    }
+    return desc.includes(activeTab) || cat.includes(activeTab) || txType.includes(activeTab);
   });
 
-  const getTxIcon = (desc: string) => {
-    const d = desc.toLowerCase();
+  const getTxIcon = (tx: any) => {
+    if (tx.type === 'DAILY_ATTENDANCE' || tx.sourceCategory === 'DAILY_ATTENDANCE') {
+      return Calendar;
+    }
+    const d = (tx.description || '').toLowerCase();
     if (d.includes('video')) return PlaySquare;
     if (d.includes('news')) return BookOpen;
     if (d.includes('quiz')) return Brain;
@@ -90,6 +115,13 @@ export const WalletScreen: React.FC = () => {
         ref={scrollRef}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomSpacing }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#7C3AED"
+          />
+        }
       >
         {/* Purple Balance Card matching owner's video */}
         <View style={styles.purpleBalanceCard}>
@@ -172,29 +204,47 @@ export const WalletScreen: React.FC = () => {
             </View>
           ) : (
             filteredTx.map((tx: any, idx: number) => {
-              const Icon = getTxIcon(tx.description || '');
+              const Icon = getTxIcon(tx);
+              const isAttendance =
+                tx.type === 'DAILY_ATTENDANCE' || tx.sourceCategory === 'DAILY_ATTENDANCE';
+              const isDebit =
+                tx.type === 'WITHDRAWAL_REQUEST' || tx.type === 'WITHDRAWAL_PAYOUT';
+              const formattedTime = (() => {
+                if (!tx.createdAt) return 'Recently';
+                const d = new Date(tx.createdAt);
+                return isNaN(d.getTime())
+                  ? tx.createdAt
+                  : d.toLocaleDateString('en-IN', {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    });
+              })();
+
               return (
                 <View key={tx.id || `tx-${idx}`} style={styles.txCard}>
-                  <View style={styles.txIconBox}>
-                    <Icon size={20} color="#7C3AED" />
+                  <View style={[styles.txIconBox, isAttendance && styles.txIconBoxGold]}>
+                    <Icon size={20} color={isAttendance ? '#D97706' : '#7C3AED'} />
                   </View>
 
                   <View style={styles.txInfo}>
                     <Text style={styles.txTitle} numberOfLines={1}>
-                      {tx.description}
+                      {isAttendance
+                        ? `Daily Attendance${tx.dayOfCycle ? ` • Day ${tx.dayOfCycle}/7` : ''}`
+                        : tx.description}
                     </Text>
-                    <Text style={styles.txTime}>
-                      {(() => {
-                        if (!tx.createdAt) return 'Recently';
-                        const d = new Date(tx.createdAt);
-                        return isNaN(d.getTime()) ? tx.createdAt : d.toLocaleDateString('hi-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-                      })()}
+                    <Text style={styles.txTime} numberOfLines={1}>
+                      {isAttendance && tx.attendanceDate
+                        ? `Date: ${tx.attendanceDate} • ${formattedTime}`
+                        : formattedTime}
                     </Text>
                   </View>
 
-                  <View style={styles.txAmountBadge}>
-                    <Text style={styles.txAmountText}>
-                      +{(tx.displayPoints || 0).toLocaleString()} Points
+                  <View style={[styles.txAmountBadge, isDebit && styles.txDebitBadge]}>
+                    <Text style={[styles.txAmountText, isDebit && styles.txDebitText]}>
+                      {isDebit ? '-' : '+'}
+                      {(tx.displayPoints || 0).toLocaleString()} Points
                     </Text>
                   </View>
                 </View>
@@ -438,6 +488,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  txIconBoxGold: {
+    backgroundColor: '#FEF3C7',
+  },
   txInfo: {
     flex: 1,
   },
@@ -457,9 +510,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 8,
   },
+  txDebitBadge: {
+    backgroundColor: '#FEF2F2',
+  },
   txAmountText: {
     fontSize: 12,
     fontWeight: '800',
     color: '#059669',
+  },
+  txDebitText: {
+    color: '#DC2626',
   },
 });

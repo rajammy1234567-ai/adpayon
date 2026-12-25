@@ -10,11 +10,10 @@ export type AdPlacementKey =
 
 export type ProhibitedScreenName =
   | 'Splash'
-  | 'Intro'
   | 'OTPLogin'
   | 'OTPVerify'
   | 'Signup'
-  | 'ForgotPassword'
+  | 'StagingReviewer'
   | 'ChallengeList'
   | 'Wallet'
   | 'Withdraw'
@@ -28,11 +27,10 @@ export type ProhibitedScreenName =
 
 export const PROHIBITED_AD_SCREENS = new Set<string>([
   'Splash',
-  'Intro',
   'OTPLogin',
   'OTPVerify',
   'Signup',
-  'ForgotPassword',
+  'StagingReviewer',
   'ChallengeList',
   'Wallet',
   'Withdraw',

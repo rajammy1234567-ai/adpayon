@@ -11,30 +11,45 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
+import { Check, CheckCircle2, Gift, User } from 'lucide-react-native';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { Header } from '../../components/ui/Header';
 import { Input } from '../../components/ui/Input';
 import { THEME } from '../../constants/theme';
 import { RootStackParamList } from '../../navigation/types';
-import { registerApi, enrollClientDemoApi } from '../../services/api/auth.api';
+import { completeOtpRegistrationApi, registerApi } from '../../services/api/auth.api';
 import {
   clearPendingReferralAttribution,
   getPendingReferralAttribution,
 } from '../../services/referralAttribution';
+import { useAuthStore } from '../../store/authStore';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Signup'>;
 
-export const SignupScreen: React.FC<Props> = ({ navigation }) => {
+function generateClientStrongPassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  let out = '';
+  for (let i = 0; i < 24; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+export const SignupScreen: React.FC<Props> = ({ route, navigation }) => {
   const { t } = useTranslation();
-  const [name, setName] = useState('');
-  const [mobile, setMobile] = useState('');
-  const [password, setPassword] = useState('');
-  // Use ADP1000 exclusively as a development bootstrap example in dev mode
-  const [sponsorCode, setSponsorCode] = useState(__DEV__ ? 'ADP1000' : '');
-  const [sponsorName, setSponsorName] = useState(
-    __DEV__ ? 'ADPAYON Dev Sponsor' : ''
-  );
+  const { setAuthSession } = useAuthStore();
+  const mobile = route.params?.mobile || '';
+  const registrationToken = route.params?.registrationToken || '';
+  const legacyRegistration = Boolean(route.params?.legacyRegistration);
+
+  const [name, setName] = useState(route.params?.existingName || '');
+  const [sponsorCode, setSponsorCode] = useState('');
+  const [sponsorNote, setSponsorNote] = useState('');
   const [isAutoAttributed, setIsAutoAttributed] = useState(false);
+  const [agreeTerms, setAgreeTerms] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let mounted = true;
@@ -42,7 +57,9 @@ export const SignupScreen: React.FC<Props> = ({ navigation }) => {
       .then((pending) => {
         if (mounted && pending?.code) {
           setSponsorCode(pending.code);
-          setSponsorName(`Invited via ${pending.source === 'PLAY_INSTALL_REFERRER' ? 'Play Store' : 'referral link'}`);
+          setSponsorNote(
+            `Linked via ${pending.source === 'PLAY_INSTALL_REFERRER' ? 'Play Store' : 'referral link'}`
+          );
           setIsAutoAttributed(true);
         }
       })
@@ -51,148 +68,146 @@ export const SignupScreen: React.FC<Props> = ({ navigation }) => {
       mounted = false;
     };
   }, []);
-  const [agreeTerms, setAgreeTerms] = useState(true);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isDemoEnrolling, setIsDemoEnrolling] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  const handleTryClientDemo = async () => {
-    setIsDemoEnrolling(true);
-    setErrors({});
-    try {
-      const res = await enrollClientDemoApi();
-      if (res.success && res.data) {
-        await clearPendingReferralAttribution();
-
-      navigation.navigate('OTPVerify', {
-          mobile: res.data.mobile,
-          mode: 'SIGNUP',
-          testOtp: res.data.testOtp,
-        });
-      }
-    } catch (err: any) {
-      setErrors({ terms: err.message || 'Client demo review mode unavailable.' });
-    } finally {
-      setIsDemoEnrolling(false);
-    }
-  };
 
   const validate = () => {
     const err: Record<string, string> = {};
     if (!name || name.trim().length < 2) {
-      err.name = 'Full name is required';
-    }
-    if (!/^[6-9]\d{9}$/.test(mobile.trim())) {
-      err.mobile = 'Enter a valid 10-digit Indian mobile number';
-    }
-    if (!password || password.length < 6) {
-      err.password = 'Password must be at least 6 characters';
+      err.name = 'Please enter your full name (minimum 2 characters)';
     }
     if (sponsorCode.trim() && sponsorCode.trim().length < 3) {
-      err.sponsorCode = 'Sponsor code must be at least 3 characters if provided';
+      err.sponsorCode = 'Referral code must be at least 3 characters if provided';
     }
     if (!agreeTerms) {
-      err.terms = 'Please accept terms & conditions to proceed';
+      err.terms = 'Please accept the Terms & Conditions and Privacy Policy to continue';
     }
     setErrors(err);
     return Object.keys(err).length === 0;
   };
 
   const handleSponsorChange = (code: string) => {
-    const upper = code.toUpperCase();
+    const upper = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
     setSponsorCode(upper);
-    if (upper === 'ADP1000') {
-      setSponsorName('ADPAYON Dev Sponsor');
-    } else if (upper.length >= 4) {
-      setSponsorName('Verified Sponsor');
-    } else {
-      setSponsorName('');
+    setSponsorNote(upper.length >= 3 ? 'Referral code will be verified on submit' : '');
+    if (errors.sponsorCode) {
+      setErrors({ ...errors, sponsorCode: '' });
     }
   };
 
-  const handleSignup = async () => {
+  const handleCompleteRegistration = async () => {
+    if (!registrationToken && !legacyRegistration) {
+      navigation.replace('OTPLogin');
+      return;
+    }
     if (!validate()) return;
+
     setIsLoading(true);
     setErrors({});
 
     try {
+      if (registrationToken) {
+        const res = await completeOtpRegistrationApi({
+          registrationToken,
+          name: name.trim(),
+          sponsorReferralCode: sponsorCode.trim() ? sponsorCode.trim().toUpperCase() : undefined,
+          acceptTerms: agreeTerms,
+        });
+
+        await clearPendingReferralAttribution();
+
+        if (res.success && res.data?.tokens && res.data?.user) {
+          await setAuthSession(res.data.user, res.data.tokens);
+        }
+        return;
+      }
+
+      // Compatibility path for currently deployed pre-AUTH backend
       const res = await registerApi({
         name: name.trim(),
         mobile: mobile.trim(),
-        password,
+        password: generateClientStrongPassword(),
         sponsorReferralCode: sponsorCode.trim() ? sponsorCode.trim().toUpperCase() : undefined,
         acceptTerms: agreeTerms,
       });
 
       await clearPendingReferralAttribution();
 
-      navigation.navigate('OTPVerify', {
+      navigation.replace('OTPVerify', {
         mobile: mobile.trim(),
         mode: 'SIGNUP',
         testOtp: res.data?.testOtp,
         requestId: res.data?.requestId,
-        cooldownSeconds: res.data?.cooldownSeconds,
+        cooldownSeconds: res.data?.cooldownSeconds ?? 60,
       });
     } catch (err: any) {
-      if (err.code === 'MOBILE_EXISTS') {
-        setErrors({ mobile: 'An account with this mobile number already exists.' });
+      if (err.code === 'INVALID_REGISTRATION_TOKEN') {
+        setErrors({
+          general: 'Your verification session expired. Please verify your mobile number again.',
+        });
       } else if (err.code === 'INVALID_SPONSOR') {
         if (isAutoAttributed) {
           await clearPendingReferralAttribution();
           setIsAutoAttributed(false);
-          setSponsorName('');
+          setSponsorNote('');
         }
         setErrors({
           sponsorCode: isAutoAttributed
             ? 'The captured referral link is invalid or expired. You may clear it or enter another code.'
-            : 'Sponsor referral code was not found. Please verify the code.',
+            : 'Referral code was not found. Please check the code or leave it blank.',
+        });
+      } else if (err.code === 'MOBILE_EXISTS') {
+        setErrors({
+          general: 'This mobile number is already registered or unavailable. Please sign in again.',
         });
       } else if (
         err.code === 'OTP_COOLDOWN_ACTIVE' ||
+        err.code === 'OTP_RATE_LIMIT_EXCEEDED' ||
         err.code === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
-        err.code === 'OTP_DAILY_LIMIT_EXCEEDED' ||
-        err.code === 'OTP_RATE_LIMIT_EXCEEDED'
+        err.code === 'OTP_DAILY_LIMIT_EXCEEDED'
       ) {
-        setErrors({ terms: err.message || 'Too many OTP requests. Please wait before trying again.' });
-      } else if (err.code === 'SMS_PROVIDER_UNAVAILABLE' || err.code === 'OTP_DISPATCH_FAILED') {
-        setErrors({ terms: 'SMS provider is temporarily unavailable. Please try again shortly.' });
+        setErrors({
+          general: err.message || 'Please wait a moment before completing verification.',
+        });
       } else {
-        setErrors({ terms: err.message || 'Registration failed. Please check your connection and try again.' });
+        setErrors({
+          general: err.message || 'Could not complete registration. Please try again.',
+        });
       }
     } finally {
       setIsLoading(false);
     }
   };
 
+  const formattedMobile = mobile.startsWith('+91') ? mobile : `+91 ${mobile}`;
+
   return (
     <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={styles.container}>
+      <Header title="Complete Profile" onBack={() => navigation.replace('OTPLogin')} />
+
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          {/* Header */}
           <View style={styles.header}>
-            <Text style={styles.title}>{t('auth.signup')}</Text>
+            {mobile ? (
+              <View style={styles.verifiedPill}>
+                <CheckCircle2 size={14} color={THEME.colors.emerald} />
+                <Text style={styles.verifiedPillText}>Verified {formattedMobile}</Text>
+              </View>
+            ) : null}
+
             <Text style={styles.subtitle}>
-              Join AdPayOn to build your referral network and unlock verified rewards
+              Enter your details to finish setting up your ADPAYON account.
             </Text>
           </View>
 
-          {/* Quick Demo Option for Client Reviewers */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            style={styles.demoLinkBox}
-            onPress={handleTryClientDemo}
-            disabled={isDemoEnrolling}
-          >
-            <Text style={styles.demoLinkText}>
-              {isDemoEnrolling ? 'Loading Client Demo...' : '⚡ Testing without SMS? Tap here to Try Client Demo'}
-            </Text>
-          </TouchableOpacity>
-
-          {/* Form */}
           <Card variant="elevated" style={styles.card}>
+            {errors.general ? (
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorBannerText}>{errors.general}</Text>
+              </View>
+            ) : null}
+
             <Input
               label={t('auth.fullName')}
               placeholder={t('auth.fullNamePlaceholder')}
@@ -202,85 +217,71 @@ export const SignupScreen: React.FC<Props> = ({ navigation }) => {
                 if (errors.name) setErrors({ ...errors, name: '' });
               }}
               error={errors.name}
+              leftIcon={<User size={16} color={THEME.colors.primary} />}
             />
 
             <Input
-              label={t('auth.mobileNumber')}
-              placeholder={t('auth.mobilePlaceholder')}
-              keyboardType="phone-pad"
-              maxLength={10}
-              value={mobile}
-              onChangeText={(text) => {
-                setMobile(text);
-                if (errors.mobile) setErrors({ ...errors, mobile: '' });
-              }}
-              error={errors.mobile}
-              leftIcon={<Text style={styles.prefix}>+91</Text>}
-            />
-
-            <Input
-              label={t('auth.password')}
-              placeholder={t('auth.passwordPlaceholder')}
-              secureTextEntry
-              value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                if (errors.password) setErrors({ ...errors, password: '' });
-              }}
-              error={errors.password}
-            />
-
-            {/* Sponsor ID — auto-locked when captured from referral link, manual fallback otherwise */}
-            <Input
-              label={t('auth.sponsorId')}
-              placeholder={t('auth.sponsorPlaceholder')}
+              label="Referral Code (Optional)"
+              placeholder="e.g. ADP1001"
               autoCapitalize="characters"
               value={sponsorCode}
               editable={!isAutoAttributed}
               onChangeText={isAutoAttributed ? undefined : handleSponsorChange}
               error={errors.sponsorCode}
+              leftIcon={<Gift size={16} color={THEME.colors.goldAccent} />}
               helperText={
                 isAutoAttributed
-                  ? `✓ Automatically linked referral: ${sponsorCode} (${sponsorName})`
-                  : sponsorName
-                    ? `✓ Sponsor: ${sponsorName}`
-                    : undefined
+                  ? `Automatically linked: ${sponsorCode} (${sponsorNote})`
+                  : sponsorNote || undefined
               }
             />
 
-            {/* Terms Agreement */}
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => setAgreeTerms(!agreeTerms)}
-              style={styles.termsRow}
-            >
-              <View style={[styles.checkbox, agreeTerms ? styles.checkboxActive : undefined]}>
-                {agreeTerms ? <Text style={styles.checkMark}>✓</Text> : null}
-              </View>
-              <Text style={styles.termsText}>{t('auth.agreeTerms')}</Text>
-            </TouchableOpacity>
+            {/* Explicit Terms & Privacy Consent */}
+            <View style={styles.termsContainer}>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => {
+                  setAgreeTerms(!agreeTerms);
+                  if (errors.terms) setErrors({ ...errors, terms: '' });
+                }}
+                style={styles.checkboxHitArea}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: agreeTerms }}
+              >
+                <View style={[styles.checkbox, agreeTerms ? styles.checkboxActive : undefined]}>
+                  {agreeTerms ? <Check size={13} color="#FFFFFF" strokeWidth={3} /> : null}
+                </View>
+              </TouchableOpacity>
+
+              <Text style={styles.termsText}>
+                I agree to the{' '}
+                <Text
+                  style={styles.legalLink}
+                  onPress={() => navigation.navigate('TermsConditions')}
+                >
+                  Terms & Conditions
+                </Text>{' '}
+                and{' '}
+                <Text
+                  style={styles.legalLink}
+                  onPress={() => navigation.navigate('PrivacyPolicy')}
+                >
+                  Privacy Policy
+                </Text>
+                .
+              </Text>
+            </View>
             {errors.terms ? <Text style={styles.termsError}>{errors.terms}</Text> : null}
 
             <Button
-              title={t('auth.signup')}
-              onPress={handleSignup}
+              title="Complete Registration"
+              onPress={handleCompleteRegistration}
               variant="primary"
               size="lg"
               isLoading={isLoading}
               style={styles.submitBtn}
             />
           </Card>
-
-          {/* Already have an account */}
-          <View style={styles.footerRow}>
-            <Text style={styles.footerText}>{t('auth.alreadyHaveAccount')}</Text>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => navigation.navigate('OTPLogin')}
-            >
-              <Text style={styles.footerLink}> {t('auth.login')}</Text>
-            </TouchableOpacity>
-          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -297,97 +298,97 @@ const styles = StyleSheet.create({
   },
   scroll: {
     padding: THEME.spacing.lg,
-    paddingBottom: 40,
+    paddingBottom: 32,
+    flexGrow: 1,
   },
   header: {
     marginBottom: 16,
   },
-  title: {
-    fontSize: 26,
-    fontWeight: '900',
-    color: THEME.colors.textPrimary,
+  verifiedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    backgroundColor: THEME.colors.emeraldSubtle,
+    borderWidth: 1,
+    borderColor: THEME.colors.emerald,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: THEME.borderRadius.full,
+    marginBottom: 8,
+  },
+  verifiedPillText: {
+    color: THEME.colors.emeraldDark,
+    fontSize: 12,
+    fontWeight: '700',
   },
   subtitle: {
-    fontSize: 13,
+    fontSize: 13.5,
     color: THEME.colors.textSecondary,
-    marginTop: 4,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   card: {
     padding: THEME.spacing.xl,
+    borderRadius: THEME.borderRadius.xl,
+    borderColor: THEME.glass.borderStrong,
   },
-  prefix: {
-    color: THEME.colors.primary,
-    fontWeight: '800',
-    fontSize: 15,
-    marginRight: 6,
+  errorBanner: {
+    backgroundColor: THEME.colors.dangerGlow,
+    borderWidth: 1,
+    borderColor: THEME.colors.danger,
+    borderRadius: THEME.borderRadius.md,
+    padding: 12,
+    marginBottom: 16,
   },
-  termsRow: {
+  errorBannerText: {
+    color: THEME.colors.danger,
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  termsContainer: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 20,
+    alignItems: 'flex-start',
+    marginBottom: 16,
+    marginTop: 4,
+  },
+  checkboxHitArea: {
+    paddingRight: 10,
+    paddingTop: 1,
   },
   checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: THEME.colors.border,
+    borderColor: THEME.colors.primary,
+    backgroundColor: THEME.colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
   },
   checkboxActive: {
-    backgroundColor: THEME.colors.emerald,
-    borderColor: THEME.colors.emerald,
-  },
-  checkMark: {
-    color: '#000000',
-    fontSize: 12,
-    fontWeight: '900',
+    backgroundColor: THEME.colors.primary,
+    borderColor: THEME.colors.primary,
   },
   termsText: {
     color: THEME.colors.textSecondary,
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 19,
     flex: 1,
+  },
+  legalLink: {
+    color: THEME.colors.primary,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
   termsError: {
     color: THEME.colors.danger,
     fontSize: 12,
-    marginTop: -12,
-    marginBottom: 16,
+    marginTop: -8,
+    marginBottom: 14,
+    fontWeight: '500',
   },
   submitBtn: {
     marginTop: 4,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 24,
-  },
-  footerText: {
-    color: THEME.colors.textSecondary,
-    fontSize: 14,
-  },
-  footerLink: {
-    color: THEME.colors.primary,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  demoLinkBox: {
-    backgroundColor: 'rgba(245, 158, 11, 0.1)',
-    borderWidth: 1,
-    borderColor: THEME.colors.gold,
-    borderRadius: THEME.borderRadius.md,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 16,
-    alignItems: 'center',
-  },
-  demoLinkText: {
-    color: THEME.colors.goldLight,
-    fontSize: 12,
-    fontWeight: '700',
   },
 });

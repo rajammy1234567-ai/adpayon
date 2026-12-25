@@ -392,10 +392,26 @@ describe('Phase 6E: Safe End-to-End Task Completion Workflow', () => {
     assert.equal(verifyRes.status, 200);
     const verifyBody = (await verifyRes.json()) as any;
     assert.equal(verifyBody.success, true);
-    assert.equal(verifyBody.data.completion.status, 'VERIFIED');
+    assert.equal(verifyBody.data.completion.status, 'PENDING_REVIEW');
     assert.equal(verifyBody.data.completion.rewardPoints, 10);
 
     tracker.trackCompletion(verifyBody.data.completion.id);
+
+    // Admin reviews and verifies completion before points or history verified status are granted
+    const approveRes = await fetch(
+      `${baseUrl}/api/admin/tasks/completions/${verifyBody.data.completion.id}/review`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ status: 'VERIFIED', adminReviewNotes: 'Dwell verified by admin' }),
+      }
+    );
+    assert.equal(approveRes.status, 200);
+    const approveBody = (await approveRes.json()) as any;
+    assert.equal(approveBody.data.completion.status, 'VERIFIED');
 
     // Verify exactly one completion record exists in database
     const count = await TaskCompletion.countDocuments({
