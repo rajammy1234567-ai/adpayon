@@ -15,6 +15,7 @@ import { Award, CheckCircle2, ExternalLink } from 'lucide-react-native';
 import { Header } from '../../components/ui/Header';
 import { Button } from '../../components/ui/Button';
 import { useScreenBottomSpacing } from '../../hooks/useBottomTabSpacing';
+import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
 import { RootStackParamList } from '../../navigation/types';
 import {
   completeAcademyLessonApi,
@@ -205,6 +206,7 @@ export const AcademyCourseScreen: React.FC = () => {
                 />
               </View>
             )}
+            <AdaptiveBannerAd screenName="AcademyCourse" placement="courseDetailsBanner" />
           </>
         )}
       </ScrollView>

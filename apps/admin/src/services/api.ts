@@ -566,10 +566,23 @@ class ApiClient {
   }
 
   public async getRedemptionPolicy() {
-    return this.request<{ success: boolean; data: { usdEnabled: boolean; paisePerUsd: number | null; usdInstructions: string } }>('/admin/redemption-policy');
+    return this.request<{ success: boolean; data: any }>('/admin/redemption-policy');
   }
-  public async saveRedemptionPolicy(data: { usdEnabled: boolean; paisePerUsd: number | null; usdInstructions: string }) {
+  public async saveRedemptionPolicy(data: any) {
     return this.request('/admin/redemption-policy', { method: 'PUT', body: JSON.stringify(data) });
+  }
+  public async listAdminBeneficiaries(status: string = 'ALL') {
+    return this.request<{ success: boolean; data: { beneficiaries: any[] } }>(
+      `/admin/beneficiaries?status=${encodeURIComponent(status)}`
+    );
+  }
+  public async reviewAdminBeneficiary(id: string, data: { verificationStatus: 'VERIFIED' | 'REJECTED'; rejectionReason?: string }) {
+    return this.request(`/admin/beneficiaries/${id}/review`, { method: 'POST', body: JSON.stringify(data) });
+  }
+  public async getWithdrawalReconciliation() {
+    return this.request<{ success: boolean; data: { summaryByCurrencyAndStatus: any[]; auditLogs: any[] } }>(
+      '/admin/withdrawals/reconciliation'
+    );
   }
   public async listPayoutRequests(status: string, page: number) {
     return this.request<{ success: boolean; data: { withdrawals: any[]; pagination: { pages: number } } }>(`/admin/withdrawals?status=${encodeURIComponent(status)}&page=${page}`);
@@ -839,7 +852,7 @@ class ApiClient {
 
   // Google AdMob & Advertisement Configuration
   public async getAdConfig() {
-    return this.request<{ success: boolean; data: { config: any; diagnostics: any } }>('/admin/ads/config');
+    return this.request<{ success: boolean; data: { config: any; diagnostics: any; auditLogs?: any[] } }>('/admin/ads/config');
   }
   public async updateAdConfig(data: any) {
     return this.request<{ success: boolean; data: any }>('/admin/ads/config', {
@@ -1268,6 +1281,12 @@ class ApiClient {
     return this.request<{ success: boolean; data: any }>('/admin/config', {
       method: 'PUT',
       body: JSON.stringify({ featureFlags }),
+    });
+  }
+  public async updateAdminAboutUs(aboutUs: any) {
+    return this.request<{ success: boolean; data: any }>('/admin/config', {
+      method: 'PUT',
+      body: JSON.stringify({ aboutUs }),
     });
   }
 }

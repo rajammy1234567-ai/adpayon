@@ -96,6 +96,37 @@ export interface PublicAppConfig {
     timings: string;
     officeAddress: string;
   };
+  referralConfig?: {
+    referralSystemEnabled: boolean;
+    rewardsEnabled: boolean;
+    maxLevels: number;
+    activeLevelsCount: number;
+  };
+  aboutUs?: {
+    en: {
+      tagline: string;
+      overview: string;
+      mission: string;
+      payoutDisclosure: string;
+      sections: Array<{ key: string; title: string; description: string }>;
+    };
+    hi: {
+      tagline: string;
+      overview: string;
+      mission: string;
+      payoutDisclosure: string;
+      sections: Array<{ key: string; title: string; description: string }>;
+    };
+  };
+  featureFlags?: {
+    socialMediaEnabled?: boolean;
+    businessPromotionEnabled?: boolean;
+    academyEnabled?: boolean;
+    marketingMaterialsEnabled?: boolean;
+    financialCatalogueEnabled?: boolean;
+    liveMeetingsDownlineHostEnabled?: boolean;
+    scanDirectEnabled?: boolean;
+  };
   version: number;
 }
 

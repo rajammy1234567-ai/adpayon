@@ -42,7 +42,7 @@
     "sponsorId": "Sponsor ID / Referral Code",
     "sponsorPlaceholder": "e.g. ADP1001",
     "selectLeg": "Binary Placement Leg",
-    "signupBonusBanner": "₹50.00 Signup Bonus Awaits Upon Onboarding!",
+    "signupBonusBanner": "Complete onboarding to start earning verified ADPAYON points!",
     "agreeTerms": "I agree to Terms & Conditions and Privacy Policy",
     "verifyOtp": "Verify Mobile OTP",
     "otpSentTo": "Enter the 6-digit verification code sent to",
@@ -118,7 +118,7 @@
   },
   "challenges": {
     "onboardingTitle": "Unlock Your Account",
-    "onboardingSubtitle": "Complete the tasks below to claim your ₹50 bonus & unlock earnings",
+    "onboardingSubtitle": "Complete the verified tasks below to unlock your activity milestones",
     "startTask": "Start Task",
     "confirmTask": "Confirm Completion",
     "verified": "Completed",

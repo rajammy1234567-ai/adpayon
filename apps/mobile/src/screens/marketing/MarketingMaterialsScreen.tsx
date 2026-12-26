@@ -16,6 +16,7 @@ import { Download, FileText, Image as ImageIcon, Share2, Video } from 'lucide-re
 import { Header } from '../../components/ui/Header';
 import { ReferralQrSvg } from '../../components/common/ReferralQrSvg';
 import { useScreenBottomSpacing } from '../../hooks/useBottomTabSpacing';
+import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
 import {
   listMarketingMaterialsApi,
   resolveMobileMediaUrl,
@@ -178,6 +179,7 @@ export const MarketingMaterialsScreen: React.FC = () => {
             </View>
           ))
         )}
+        <NativeFeedAd screenName="MarketingMaterials" placement="marketingMaterialsNative" />
       </ScrollView>
     </SafeAreaView>
   );

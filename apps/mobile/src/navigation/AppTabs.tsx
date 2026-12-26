@@ -50,7 +50,7 @@ const TAB_CONFIG: Record<keyof MainTabParamList, TabConfig> = {
 const CustomTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) => {
   const insets = useSafeAreaInsets();
   const reduceTransparency = useReduceTransparency();
-  const bottomPadding = Math.max(insets.bottom, 8);
+  const bottomPadding = Math.max(insets.bottom, Platform.OS === 'android' ? 16 : 8);
 
   if (typeof window !== 'undefined') {
     (window as any).__tabNavigation = navigation;

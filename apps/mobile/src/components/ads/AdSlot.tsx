@@ -30,6 +30,7 @@ export const AdSlot: React.FC<AdSlotProps> = ({
   const { config, consent, isNativeSdkReady } = useAds();
 
   if (PROHIBITED_AD_SCREENS.has(screenName)) return null;
+  if (config.emergencyShutdown) return null;
   if (activeTimerBlocking || hasFailed) return null;
   if (!config.placements[placement]) return null;
   if (!config.formats[format]) return null;

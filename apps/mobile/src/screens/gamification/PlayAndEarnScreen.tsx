@@ -28,6 +28,8 @@ import {
   submitQuizAnswersApi,
 } from '../../services/api/features.api';
 import { useWalletStore } from '../../store/walletStore';
+import { useAds } from '../../components/ads/AdProvider';
+import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
 
 type ActiveGame = 'NONE' | 'SPIN' | 'SCRATCH' | 'PUZZLE' | 'QUIZ';
 
@@ -46,6 +48,7 @@ const DEFAULT_SEGMENTS = [5, 10, 15, 20, 25, 50, 75, 100];
 
 export const PlayAndEarnScreen: React.FC = () => {
   const { fetchSummary } = useWalletStore();
+  const { config, isNativeSdkReady, interstitial } = useAds();
   const [activities, setActivities] = useState<PlayEarnActivityInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -325,6 +328,9 @@ export const PlayAndEarnScreen: React.FC = () => {
       const res = await submitQuizAnswersApi(selectedAnswers);
       setQuizResult(res);
       await Promise.all([loadActivities(), fetchSummary()]);
+      interstitial
+        .showAtNaturalBreak(config, isNativeSdkReady, Date.now(), 'quizResultsInterstitial')
+        .catch(() => {});
     } catch (err: any) {
       appAlert('Quiz Submission Error', err.message || 'Failed to submit quiz.');
     } finally {
@@ -756,6 +762,7 @@ export const PlayAndEarnScreen: React.FC = () => {
                 )}
               </Card>
             )}
+            <AdaptiveBannerAd screenName="PlayAndEarn" placement="dailyQuizBanner" />
           </View>
         )}
       </ScrollView>

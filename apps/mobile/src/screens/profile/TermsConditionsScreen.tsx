@@ -39,7 +39,7 @@ export const TermsConditionsScreen: React.FC = () => {
             सभी tasks, video watch, quiz और offers के रिवॉर्ड Points (PTS) के रूप में दिए जाते हैं। वास्तविक रिडेम्पशन रेट सक्रिय पॉलिसी के अनुसार लागू होता है। किसी भी प्रकार के ऑटोमेशन, बॉट या फेक सबमिशन पर खाता बिना किसी पूर्व सूचना के स्थायी रूप से निलंबित कर दिया जाएगा।
           </Text>
 
-          <Text style={styles.title}>3. Referral & 5 Level Program</Text>
+          <Text style={styles.title}>3. Referral & 8-Level Network Program</Text>
           <Text style={styles.text}>
             रेफरल कमीशन वास्तविक और सक्रिय उपयोगकर्ताओं के जुड़ने और उनके टास्क पूरे करने पर ही मान्य होगा। फेक रेफरल्स के कारण अर्जित की गई राशि को रद्द किया जा सकता है।
           </Text>

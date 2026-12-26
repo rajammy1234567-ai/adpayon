@@ -32,6 +32,8 @@ import {
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
+import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
+import { useAds } from '../../components/ads/AdProvider';
 import { useWalletStore } from '../../store/walletStore';
 
 interface EarnZoneItem {
@@ -50,6 +52,7 @@ export const EarnHubScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const bottomSpacing = useBottomTabSpacing() + 30;
   const { availablePoints } = useWalletStore();
+  const { config, isNativeSdkReady, interstitial } = useAds();
 
   const earnItems: EarnZoneItem[] = [
     {
@@ -137,7 +140,7 @@ export const EarnHubScreen: React.FC = () => {
       id: 'refer',
       title: 'Refer & Earn',
       actionText: 'टीम बनाएं',
-      description: '5 Level tak kamai',
+      description: '8-Level Referral Network',
       bgColor: '#FEF3C7',
       iconColor: '#FACC15',
       Icon: Users,
@@ -263,7 +266,12 @@ export const EarnHubScreen: React.FC = () => {
             <TouchableOpacity
               key={item.id}
               activeOpacity={0.88}
-              onPress={() => item.onPress(navigation)}
+              onPress={() => {
+                interstitial
+                  .showAtNaturalBreak(config, isNativeSdkReady, Date.now(), 'earnHubInterstitial')
+                  .catch(() => {});
+                item.onPress(navigation);
+              }}
               style={styles.card}
             >
               <View style={[styles.iconBox, { backgroundColor: item.bgColor }]}>
@@ -289,6 +297,7 @@ export const EarnHubScreen: React.FC = () => {
             </TouchableOpacity>
           );
         })}
+        <NativeFeedAd screenName="EarnHub" placement="earnHubNative" />
       </ScrollView>
     </SafeAreaView>
   );

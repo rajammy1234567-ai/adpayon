@@ -14,6 +14,8 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Award, BookOpen, CheckCircle2, ChevronRight, GraduationCap } from 'lucide-react-native';
 import { Header } from '../../components/ui/Header';
 import { useScreenBottomSpacing } from '../../hooks/useBottomTabSpacing';
+import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
+import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
 import { RootStackParamList } from '../../navigation/types';
 import { listAcademyCoursesApi } from '../../services/api/newFeatures.api';
 import { appAlert } from '../../utils/feedback';
@@ -93,6 +95,8 @@ export const AcademyScreen: React.FC = () => {
             <Text style={styles.noticeText}>ADPAYON Academy is currently paused by Administrator.</Text>
           </View>
         )}
+        <AdaptiveBannerAd screenName="Academy" placement="academyCoursesBanner" />
+        <NativeFeedAd screenName="Academy" placement="academyCoursesNative" />
 
         {loading ? (
           <ActivityIndicator size="large" color="#7C3AED" style={{ marginVertical: 24 }} />

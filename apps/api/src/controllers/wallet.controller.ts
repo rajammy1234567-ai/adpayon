@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import mongoose, { ClientSession } from 'mongoose';
 import { ledgerBalance } from '../services/wallet/balance';
-import { verifyQuote, Quote } from '../services/wallet/redemptionQuote';
+import { getOrInitRedemptionPolicy } from './redemption.controller';
 import { RedemptionPolicy } from '../models/RedemptionPolicy';
 import { Response } from 'express';
 import { Types } from 'mongoose';
@@ -12,6 +12,7 @@ import {
   WithdrawalRequest,
   TaskCompletion,
   User,
+  UserNotification,
   AdminAuditLog,
   AuthSession,
 } from '../models';
@@ -104,6 +105,7 @@ export async function getWalletSummary(req: AuthenticatedRequest, res: Response)
         pointsValueRupees: Number(pointsToRupees(balance.pointsBalance)),
         minWithdrawalPaise: MIN_WITHDRAWAL_PAISE,
         minWithdrawalRupees: MIN_WITHDRAWAL_PAISE / 100,
+        kycStatus: req.user?.metadata?.kycStatus || 'NOT_SUBMITTED',
       },
     });
   } catch (err: any) {
@@ -587,17 +589,21 @@ export async function adminListWithdrawals(req: AuthenticatedRequest, res: Respo
 
       return {
         id: w._id.toString(),
+        referenceNumber: w.referenceNumber || w._id.toString().slice(-8).toUpperCase(),
         user: w.userId,
         pointsAmount: points,
         usdAmount: usd,
         amountPaise: w.amountPaise,
         amountRupees: Number((w.amountPaise / 100).toFixed(2)),
         payoutMode: w.payoutMode,
-        currency: w.currency || 'USD',
-        payoutMinor: w.payoutMinor ?? Math.round(usd * 100),
+        currency: w.currency || 'INR',
+        payoutMinor: w.payoutMinor ?? w.amountPaise,
+        feeMinor: w.feeMinor ?? w.feePaise ?? 0,
+        netPayoutMinor: w.netPayoutMinor ?? w.netAmountPaise ?? w.amountPaise,
         payoutReference: w.payoutReference,
         beneficiaryDetails: w.beneficiaryDetails,
         status: w.status,
+        rejectionReason: w.rejectionReason || w.failureReason || '',
         adminReviewNotes: w.adminReviewNotes,
         createdAt: w.createdAt,
       };
@@ -631,7 +637,7 @@ export async function adminListWithdrawals(req: AuthenticatedRequest, res: Respo
 export async function adminReviewWithdrawal(req: AuthenticatedRequest, res: Response): Promise<void> {
   const input = z
     .object({
-      status: z.enum(['PAID', 'PROCESSING', 'REJECTED']),
+      status: z.enum(['APPROVED', 'PROCESSING', 'PAID', 'REJECTED', 'FAILED']),
       adminReviewNotes: z.string().trim().min(5).max(1000),
       payoutReference: z.string().trim().max(200).optional(),
     })
@@ -652,20 +658,48 @@ export async function adminReviewWithdrawal(req: AuthenticatedRequest, res: Resp
     return;
   }
 
+  if (input.data.status === 'PAID') {
+    const policy = await getOrInitRedemptionPolicy();
+    if (policy.emergencyDisabled) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'EMERGENCY_DISABLED',
+          message: 'Cannot mark withdrawal PAID while emergency withdrawal lock is active.',
+        },
+      });
+      return;
+    }
+    if (!policy.livePayoutsEnabled || policy.payoutProviderStatus === 'DISABLED_PENDING_COMPLIANCE') {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'PAYOUTS_DISABLED',
+          message: 'Cannot mark withdrawal PAID while live payouts remain disabled pending authorized provider verification.',
+        },
+      });
+      return;
+    }
+  }
+
   const session = await mongoose.startSession();
   try {
     let result: any;
+    let notifyUserId: Types.ObjectId | null = null;
+    let notifyTitle = '';
+    let notifyBody = '';
+
     await session.withTransaction(async () => {
       const w = await WithdrawalRequest.findOne({
         _id: req.params.id,
-        status: { $in: ['REQUESTED', 'UNDER_REVIEW', 'PROCESSING'] },
+        status: { $in: ['REQUESTED', 'UNDER_REVIEW', 'APPROVED', 'PROCESSING'] },
       }).session(session);
       if (!w) throw new Error('ALREADY_FINALIZED');
 
       await User.updateOne({ _id: w.userId }, { $inc: { walletMutationVersion: 1 } }, { session });
       const { status, adminReviewNotes, payoutReference } = input.data;
 
-      if (status !== 'PROCESSING') {
+      if (status !== 'PROCESSING' && status !== 'APPROVED') {
         const hold = await WalletLedgerEntry.findOneAndUpdate(
           { referenceEntity: 'WithdrawalRequest', referenceId: w._id, entryType: 'WITHDRAWAL_HOLD', status: 'PENDING' },
           {
@@ -685,6 +719,11 @@ export async function adminReviewWithdrawal(req: AuthenticatedRequest, res: Resp
       if (status === 'PAID') {
         w.payoutReference = payoutReference;
         w.processedAt = new Date();
+      } else if (status === 'REJECTED') {
+        w.rejectionReason = adminReviewNotes;
+      } else if (status === 'FAILED') {
+        w.failureReason = adminReviewNotes;
+        w.rejectionReason = adminReviewNotes;
       }
       await w.save({ session });
 
@@ -702,8 +741,28 @@ export async function adminReviewWithdrawal(req: AuthenticatedRequest, res: Resp
         { session }
       );
 
+      notifyUserId = w.userId;
+      notifyTitle = `Withdrawal ${status}`;
+      notifyBody =
+        status === 'PAID'
+          ? `Your ${w.currency || 'INR'} withdrawal (${w.referenceNumber || w._id.toString().slice(-6)}) was paid. Ref: ${payoutReference}`
+          : status === 'REJECTED' || status === 'FAILED'
+          ? `Your ${w.currency || 'INR'} withdrawal (${w.referenceNumber || w._id.toString().slice(-6)}) was ${status.toLowerCase()}: ${adminReviewNotes}. Reserved funds were returned to your cash balance.`
+          : `Your ${w.currency || 'INR'} withdrawal (${w.referenceNumber || w._id.toString().slice(-6)}) is now ${status}.`;
+
       result = { id: w._id.toString(), status: w.status, payoutReference: w.payoutReference };
     });
+
+    if (notifyUserId) {
+      await UserNotification.create({
+        userId: notifyUserId,
+        campaignId: new Types.ObjectId(),
+        dedupeKey: `withdrawal-${req.params.id}-${Date.now()}`,
+        type: 'WALLET_CREDIT',
+        title: notifyTitle,
+        body: notifyBody,
+      }).catch(() => {});
+    }
 
     res.json({ success: true, data: { withdrawal: result } });
   } catch (err: any) {

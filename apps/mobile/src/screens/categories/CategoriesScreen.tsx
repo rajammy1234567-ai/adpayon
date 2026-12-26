@@ -28,6 +28,7 @@ import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
 import { getCategoriesApi } from '../../services/api/category.api';
 import { getOffersApi, startOffer18ClickApi } from '../../services/api/offer.api';
 import { getSponsoredBannersApi, resolveBannerMediaUrl } from '../../services/api/features.api';
+import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
 import { openBannerDestination } from '../../utils/bannerNavigation';
 import { PhotoBannerCard } from '../../components/home/PhotoBannerCard';
 import { RootStackParamList, MainTabParamList } from '../../navigation/types';
@@ -300,6 +301,8 @@ export const CategoriesScreen: React.FC = () => {
               );
             })
           )}
+          <NativeFeedAd screenName="Categories" placement="shoppingCategoriesNative" />
+          <NativeFeedAd screenName="Categories" placement="offersListingNative" />
         </View>
       </ScrollView>
     </SafeAreaView>

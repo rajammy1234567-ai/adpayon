@@ -29,8 +29,15 @@ export class InterstitialAdManager {
   public async showAtNaturalBreak(
     config: PublicAdConfig,
     isNativeSdkReady: boolean,
-    nowMs: number = Date.now()
+    nowMs: number = Date.now(),
+    placement?: keyof PublicAdConfig['placements']
   ): Promise<{ shown: boolean; reason?: string }> {
+    if (config.emergencyShutdown || !config.adsEnabled || !config.formats.interstitial) {
+      return { shown: false, reason: 'ADS_DISABLED' };
+    }
+    if (placement && !config.placements[placement]) {
+      return { shown: false, reason: 'PLACEMENT_DISABLED' };
+    }
     if (!AdConsentManager.canRequestAds()) {
       return { shown: false, reason: 'CONSENT_REQUIRED' };
     }

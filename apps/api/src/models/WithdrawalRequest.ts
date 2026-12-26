@@ -3,16 +3,28 @@ import { Schema, model, Document, Types } from 'mongoose';
 export type WithdrawalStatus =
   | 'REQUESTED'
   | 'UNDER_REVIEW'
+  | 'APPROVED'
   | 'PROCESSING'
   | 'PAID'
   | 'REJECTED'
+  | 'FAILED'
   | 'REVERSED';
 
-export type PayoutMode = 'UPI' | 'BANK_TRANSFER' | 'BANK_ACCOUNT' | 'USDT_WALLET' | 'USD_ACCOUNT';
+export type PayoutMode =
+  | 'UPI'
+  | 'BANK_TRANSFER'
+  | 'BANK_ACCOUNT'
+  | 'INR_BANK'
+  | 'USDT_WALLET'
+  | 'USD_ACCOUNT'
+  | 'USD_INTERNATIONAL_BANK';
 
 export interface IWithdrawalRequest extends Document {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
+  referenceNumber?: string;
+  beneficiaryId?: Types.ObjectId | null;
+  countryCode?: string;
   amountPaise: number;
   pointsAmount?: number;
   usdAmount?: number;
@@ -21,6 +33,8 @@ export interface IWithdrawalRequest extends Document {
   payoutMode: PayoutMode;
   currency?: 'INR' | 'USD';
   payoutMinor?: number;
+  feeMinor?: number;
+  netPayoutMinor?: number;
   paisePerUsd?: number;
   policyVersion?: number;
   beneficiaryDetails: {
@@ -30,10 +44,14 @@ export interface IWithdrawalRequest extends Document {
     accountNumber?: string;
     ifscCode?: string;
     bankName?: string;
+    swiftBic?: string;
+    ibanOrRouting?: string;
+    bankCountry?: string;
     usdtAddress?: string;
     network?: 'BEP20';
   };
   status: WithdrawalStatus;
+  rejectionReason?: string;
   adminReviewNotes?: string;
   reviewedBy?: Types.ObjectId;
   payoutReference?: string;
@@ -51,6 +69,23 @@ const withdrawalRequestSchema = new Schema<IWithdrawalRequest>(
       ref: 'User',
       required: [true, 'User reference is required'],
       index: true,
+    },
+    referenceNumber: {
+      type: String,
+      trim: true,
+      sparse: true,
+      unique: true,
+    },
+    beneficiaryId: {
+      type: Schema.Types.ObjectId,
+      ref: 'PayoutBeneficiary',
+      default: null,
+    },
+    countryCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: 'IN',
     },
     amountPaise: {
       type: Number,
@@ -90,11 +125,13 @@ const withdrawalRequestSchema = new Schema<IWithdrawalRequest>(
     },
     payoutMode: {
       type: String,
-      enum: ['UPI', 'BANK_TRANSFER', 'BANK_ACCOUNT', 'USDT_WALLET', 'USD_ACCOUNT'],
+      enum: ['UPI', 'BANK_TRANSFER', 'BANK_ACCOUNT', 'INR_BANK', 'USDT_WALLET', 'USD_ACCOUNT', 'USD_INTERNATIONAL_BANK'],
       required: [true, 'Payout mode is required'],
     },
-    currency: { type: String, enum: ['INR', 'USD'], default: 'USD' },
+    currency: { type: String, enum: ['INR', 'USD'], default: 'INR' },
     payoutMinor: { type: Number, validate: (v: any) => v == null || Number.isSafeInteger(v) },
+    feeMinor: { type: Number, default: 0, validate: (v: any) => v == null || Number.isSafeInteger(v) },
+    netPayoutMinor: { type: Number, validate: (v: any) => v == null || Number.isSafeInteger(v) },
     paisePerUsd: Number,
     policyVersion: Number,
     beneficiaryDetails: {
@@ -104,6 +141,9 @@ const withdrawalRequestSchema = new Schema<IWithdrawalRequest>(
       accountNumber: { type: String, trim: true },
       ifscCode: { type: String, trim: true, uppercase: true },
       bankName: { type: String, trim: true },
+      swiftBic: { type: String, trim: true, uppercase: true },
+      ibanOrRouting: { type: String, trim: true },
+      bankCountry: { type: String, trim: true, uppercase: true },
       usdtAddress: { type: String, trim: true },
       network: { type: String, enum: ['BEP20'] },
     },
@@ -112,13 +152,20 @@ const withdrawalRequestSchema = new Schema<IWithdrawalRequest>(
       enum: [
         'REQUESTED',
         'UNDER_REVIEW',
+        'APPROVED',
         'PROCESSING',
         'PAID',
         'REJECTED',
+        'FAILED',
         'REVERSED',
       ],
       default: 'REQUESTED',
       index: true,
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      maxlength: [500, 'Rejection reason cannot exceed 500 characters'],
     },
     adminReviewNotes: {
       type: String,

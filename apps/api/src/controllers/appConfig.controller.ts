@@ -1,8 +1,33 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
-import { AppConfig } from '../models/AppConfig';
-import { AdminAuditLog } from '../models';
+import { AppConfig, DEFAULT_ABOUT_US_CONTENT, IAboutUsContent } from '../models/AppConfig';
+import { AdminAuditLog, ReferralPolicy } from '../models';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
+
+function hydrateAboutUs(raw?: Partial<IAboutUsContent> | null): IAboutUsContent {
+  return {
+    en: {
+      tagline: raw?.en?.tagline || DEFAULT_ABOUT_US_CONTENT.en.tagline,
+      overview: raw?.en?.overview || DEFAULT_ABOUT_US_CONTENT.en.overview,
+      mission: raw?.en?.mission || DEFAULT_ABOUT_US_CONTENT.en.mission,
+      payoutDisclosure: raw?.en?.payoutDisclosure || DEFAULT_ABOUT_US_CONTENT.en.payoutDisclosure,
+      sections:
+        Array.isArray(raw?.en?.sections) && raw.en.sections.length > 0
+          ? raw.en.sections
+          : DEFAULT_ABOUT_US_CONTENT.en.sections,
+    },
+    hi: {
+      tagline: raw?.hi?.tagline || DEFAULT_ABOUT_US_CONTENT.hi.tagline,
+      overview: raw?.hi?.overview || DEFAULT_ABOUT_US_CONTENT.hi.overview,
+      mission: raw?.hi?.mission || DEFAULT_ABOUT_US_CONTENT.hi.mission,
+      payoutDisclosure: raw?.hi?.payoutDisclosure || DEFAULT_ABOUT_US_CONTENT.hi.payoutDisclosure,
+      sections:
+        Array.isArray(raw?.hi?.sections) && raw.hi.sections.length > 0
+          ? raw.hi.sections
+          : DEFAULT_ABOUT_US_CONTENT.hi.sections,
+    },
+  };
+}
 
 async function getOrInitAppConfig() {
   let config = await AppConfig.findOne({ key: 'global' });
@@ -19,6 +44,7 @@ async function getOrInitAppConfig() {
         timings: '10:00 AM - 7:00 PM (सोमवार - शनिवार)',
         officeAddress: 'Adpayon Digital Private Limited, India',
       },
+      aboutUs: DEFAULT_ABOUT_US_CONTENT,
     });
   }
   return config;
@@ -26,7 +52,16 @@ async function getOrInitAppConfig() {
 
 export async function getPublicAppConfig(_req: Request, res: Response): Promise<void> {
   try {
-    const config = await getOrInitAppConfig();
+    const [config, referralPolicy] = await Promise.all([
+      getOrInitAppConfig(),
+      ReferralPolicy.findOne({ key: 'global' }).lean(),
+    ]);
+
+    const maxLevels = referralPolicy?.maxLevels || 8;
+    const activeLevelsCount = Array.isArray(referralPolicy?.levels)
+      ? referralPolicy.levels.filter((l: any) => l.enabled && l.level <= maxLevels).length
+      : 0;
+
     res.json({
       success: true,
       data: {
@@ -38,6 +73,13 @@ export async function getPublicAppConfig(_req: Request, res: Response): Promise<
         minWithdrawalCoins: config.minWithdrawalCoins,
         minWithdrawalRupees: Number((config.minWithdrawalCoins / config.coinsPerRupee).toFixed(2)),
         supportDetails: config.supportDetails,
+        referralConfig: {
+          referralSystemEnabled: referralPolicy?.referralSystemEnabled ?? true,
+          rewardsEnabled: referralPolicy?.rewardsEnabled ?? false,
+          maxLevels,
+          activeLevelsCount,
+        },
+        aboutUs: hydrateAboutUs(config.aboutUs),
         featureFlags: {
           socialMediaEnabled: config.featureFlags?.socialMediaEnabled ?? true,
           businessPromotionEnabled: config.featureFlags?.businessPromotionEnabled ?? true,
@@ -58,11 +100,30 @@ export async function getPublicAppConfig(_req: Request, res: Response): Promise<
 export async function adminGetAppConfig(_req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const config = await getOrInitAppConfig();
-    res.json({ success: true, data: config });
+    const obj = config.toObject();
+    obj.aboutUs = hydrateAboutUs(obj.aboutUs);
+    res.json({ success: true, data: obj });
   } catch (err: any) {
     res.status(500).json({ success: false, error: { message: err.message || 'Failed to load admin config' } });
   }
 }
+
+const aboutUsLocaleInputSchema = z.object({
+  tagline: z.string().trim().min(3).max(200),
+  overview: z.string().trim().min(10).max(1000),
+  mission: z.string().trim().min(10).max(1000),
+  payoutDisclosure: z.string().trim().min(10).max(1000),
+  sections: z
+    .array(
+      z.object({
+        key: z.string().trim().min(2).max(60),
+        title: z.string().trim().min(2).max(140),
+        description: z.string().trim().min(5).max(600),
+      })
+    )
+    .min(1)
+    .max(20),
+});
 
 const updateConfigSchema = z.object({
   attendanceEnabled: z.boolean().optional(),
@@ -75,6 +136,12 @@ const updateConfigSchema = z.object({
       businessEmail: z.string().trim().email().max(100),
       timings: z.string().trim().min(3).max(150),
       officeAddress: z.string().trim().min(5).max(300),
+    })
+    .optional(),
+  aboutUs: z
+    .object({
+      en: aboutUsLocaleInputSchema,
+      hi: aboutUsLocaleInputSchema,
     })
     .optional(),
   featureFlags: z
@@ -105,6 +172,7 @@ export async function adminUpdateAppConfig(req: AuthenticatedRequest, res: Respo
     if (parsed.data.attendanceRewards) updateDoc.$set.attendanceRewards = parsed.data.attendanceRewards;
     if (parsed.data.minWithdrawalCoins !== undefined) updateDoc.$set.minWithdrawalCoins = parsed.data.minWithdrawalCoins;
     if (parsed.data.supportDetails) updateDoc.$set.supportDetails = parsed.data.supportDetails;
+    if (parsed.data.aboutUs) updateDoc.$set.aboutUs = parsed.data.aboutUs;
     if (parsed.data.featureFlags) {
       for (const [k, v] of Object.entries(parsed.data.featureFlags)) {
         if (typeof v === 'boolean') {

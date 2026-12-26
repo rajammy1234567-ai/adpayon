@@ -26,6 +26,7 @@ export interface WalletSummaryResponse {
   pointsBalance: number;
   minWithdrawalPaise: number;
   minWithdrawalRupees: number;
+  kycStatus?: string;
 }
 
 export interface WalletTransactionItem {
@@ -156,4 +157,146 @@ export async function fetchRedemptionQuote(amountPaise: number, currency: 'INR' 
     requiresAuth: true,
   });
   return res.data;
+}
+
+export interface CurrencyWithdrawalLimits {
+  minMinor: number;
+  maxMinor: number;
+  dailyLimitMinor: number;
+  monthlyLimitMinor: number;
+  feePercentBps: number;
+  fixedFeeMinor: number;
+}
+
+export interface RedemptionOptionsResponse {
+  livePayoutsEnabled: boolean;
+  emergencyDisabled: boolean;
+  inrEnabled: boolean;
+  usdEnabled: boolean;
+  methods: {
+    upi: boolean;
+    inrBank: boolean;
+    usdInternationalBank: boolean;
+  };
+  supportedCountries: string[];
+  kycRequired: boolean;
+  beneficiaryVerificationRequired: boolean;
+  kycStatus: string;
+  inrLimits: CurrencyWithdrawalLimits;
+  usdLimits: CurrencyWithdrawalLimits;
+  paisePerUsd: number | null;
+  usdInstructions: string;
+  payoutProviderStatus: string;
+  version: number;
+}
+
+export interface PayoutBeneficiaryItem {
+  id: string;
+  currency: 'INR' | 'USD';
+  method: 'UPI' | 'INR_BANK' | 'USD_INTERNATIONAL_BANK';
+  label: string;
+  countryCode: string;
+  details: {
+    upiId?: string;
+    accountHolderName: string;
+    accountNumberMasked?: string;
+    ifscCode?: string;
+    bankName?: string;
+    swiftBic?: string;
+    ibanOrRouting?: string;
+    bankCountry?: string;
+  };
+  verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  rejectionReason?: string;
+  createdAt: string;
+}
+
+export interface WithdrawalHistoryItem {
+  id: string;
+  referenceNumber: string;
+  currency: 'INR' | 'USD';
+  payoutMode: string;
+  payoutMinor: number;
+  feeMinor: number;
+  netPayoutMinor: number;
+  amountPaise: number;
+  status: string;
+  payoutReference?: string;
+  rejectionReason?: string;
+  createdAt: string;
+  processedAt?: string | null;
+}
+
+export async function getRedemptionOptionsApi(): Promise<RedemptionOptionsResponse> {
+  const res = await apiClient<ApiResponse<RedemptionOptionsResponse>>('/wallet/redemption-options', {
+    method: 'GET',
+    requiresAuth: true,
+  });
+  return res.data;
+}
+
+export async function listBeneficiariesApi(): Promise<PayoutBeneficiaryItem[]> {
+  const res = await apiClient<ApiResponse<{ beneficiaries: PayoutBeneficiaryItem[] }>>(
+    '/wallet/beneficiaries',
+    { method: 'GET', requiresAuth: true }
+  );
+  return res.data?.beneficiaries || [];
+}
+
+export async function createBeneficiaryApi(payload: {
+  currency: 'INR' | 'USD';
+  method: 'UPI' | 'INR_BANK' | 'USD_INTERNATIONAL_BANK';
+  label: string;
+  countryCode: string;
+  accountHolderName: string;
+  upiId?: string;
+  accountNumber?: string;
+  ifscCode?: string;
+  bankName?: string;
+  swiftBic?: string;
+  ibanOrRouting?: string;
+  bankCountry?: string;
+}): Promise<PayoutBeneficiaryItem> {
+  const res = await apiClient<ApiResponse<{ beneficiary: PayoutBeneficiaryItem }>>(
+    '/wallet/beneficiaries',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      requiresAuth: true,
+    }
+  );
+  return res.data.beneficiary;
+}
+
+export async function deleteBeneficiaryApi(id: string): Promise<void> {
+  await apiClient(`/wallet/beneficiaries/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    requiresAuth: true,
+  });
+}
+
+export async function listMyWithdrawalsApi(): Promise<WithdrawalHistoryItem[]> {
+  const res = await apiClient<ApiResponse<{ withdrawals: WithdrawalHistoryItem[] }>>(
+    '/wallet/withdrawals',
+    { method: 'GET', requiresAuth: true }
+  );
+  return res.data?.withdrawals || [];
+}
+
+export async function submitWithdrawalFoundationApi(payload: {
+  currency: 'INR' | 'USD';
+  payoutMode: 'UPI' | 'INR_BANK' | 'USD_INTERNATIONAL_BANK';
+  amountMinor: number;
+  beneficiaryId: string;
+  idempotencyKey: string;
+}) {
+  const res = await apiClient<ApiResponse<{ duplicate: boolean; withdrawal: WithdrawalHistoryItem }>>(
+    '/wallet/withdraw',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      requiresAuth: true,
+    }
+  );
+  return res;
 }

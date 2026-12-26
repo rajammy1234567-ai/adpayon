@@ -24,6 +24,8 @@ import { Modal } from '../../components/ui/Modal';
 import { ProofImagePicker } from '../../components/ui/ProofImagePicker';
 import { THEME } from '../../constants/theme';
 import { useScreenBottomSpacing } from '../../hooks/useBottomTabSpacing';
+import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
+import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
 import {
   getShoppingMerchantsApi,
   submitCashbackClaimApi,
@@ -225,6 +227,8 @@ export const ShoppingCashbackScreen: React.FC = () => {
                 </View>
               </View>
             </Card>
+            <AdaptiveBannerAd screenName="ShoppingCashback" placement="shoppingBanner" />
+            <NativeFeedAd screenName="ShoppingCashback" placement="shoppingNative" />
 
             {/* Popular Stores Horizontal Strip */}
             {merchants.length > 0 && (

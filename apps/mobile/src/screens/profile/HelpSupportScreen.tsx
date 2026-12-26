@@ -94,7 +94,7 @@ export const HelpSupportScreen: React.FC = () => {
     },
     {
       q: 'Referral commission कब क्रेडिट होता है?',
-      a: 'जैसे ही आपका रेफरल मेंबर कोई task या offer पूरा करता है, 5 Level commission तुरंत आपके वॉलेट में क्रेडिट हो जाता है।',
+      a: 'रेफरल रिवॉर्ड सक्रिय 8-Level Referral Network पॉलिसी, पात्रता और सफल टास्क वेरिफिकेशन के आधार पर क्रेडिट किए जाते हैं।',
     },
     {
       q: 'KYC में कितना समय लगता है?',
@@ -102,7 +102,7 @@ export const HelpSupportScreen: React.FC = () => {
     },
     {
       q: 'न्यूनतम निकासी (Minimum Withdrawal) कितनी है?',
-      a: 'Adpayon में न्यूनतम निकासी सीमा केवल ₹50 (5,000 coins) है।',
+      a: 'निकासी सीमा, KYC नियम, शुल्क और INR/USD विकल्प Admin द्वारा निर्धारित पॉलिसी और पेआउट प्रोवाइडर सक्रिय होने पर लागू होते हैं।',
     },
   ];
 

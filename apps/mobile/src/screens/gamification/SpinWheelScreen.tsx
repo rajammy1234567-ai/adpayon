@@ -21,6 +21,7 @@ import { fetchPlayEarnActivitiesApi, spinWheelApi } from '../../services/api/pla
 import { PointsCoin } from '../../components/ui/PointsCoin';
 import { RewardBurst } from '../../components/ui/MotionPrimitives';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
 import { MOTION } from '../../utils/motion';
 
 const WHEEL_SIZE = 292;
@@ -363,6 +364,13 @@ export const SpinWheelScreen: React.FC = () => {
                 ? 'कल फिर आएं, नए spins मिलेंगे'
                 : `आज ${remainingAttempts} / ${dailyLimit} spin बाकी है`}
             </Text>
+            <View style={{ width: '100%', marginTop: 10 }}>
+              <AdaptiveBannerAd
+                screenName="SpinWheel"
+                placement="spinWheelBanner"
+                activeTimerBlocking={isSpinning}
+              />
+            </View>
           </>
         )}
       </View>

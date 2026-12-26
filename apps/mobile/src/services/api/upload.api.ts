@@ -16,10 +16,10 @@ export async function uploadProofScreenshotApi(
   const formData = new FormData();
 
   if (fileData instanceof File || fileData instanceof Blob) {
-    formData.append('file', fileData);
+    formData.append('proof', fileData);
   } else {
     // React Native native file asset
-    formData.append('file', {
+    formData.append('proof', {
       uri: fileData.uri,
       name: fileData.name || 'proof.jpg',
       type: fileData.type || 'image/jpeg',

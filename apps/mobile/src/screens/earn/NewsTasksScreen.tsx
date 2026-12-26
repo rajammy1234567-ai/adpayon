@@ -17,6 +17,7 @@ import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
 import { useWalletStore } from '../../store/walletStore';
 import { fetchNewsFeedWithMetaApi, NewsFeedMeta } from '../../services/api/news.api';
 import { useAds } from '../../components/ads/AdProvider';
+import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
 import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
 
 function sanitizeNewsText(text?: string, fallback = 'Tap to read full article'): string {
@@ -197,6 +198,7 @@ export const NewsTasksScreen: React.FC = () => {
             )}
           </React.Fragment>
         ))}
+        <AdaptiveBannerAd screenName="NewsTasks" placement="newsDetailsBanner" />
       </ScrollView>
     </SafeAreaView>
   );

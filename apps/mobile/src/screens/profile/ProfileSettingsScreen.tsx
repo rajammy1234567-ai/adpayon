@@ -35,6 +35,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useDemoStore } from '../../store/demoStore';
 import { useWalletStore } from '../../store/walletStore';
 import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
+import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
 
 interface MenuItem {
   id: string;
@@ -196,6 +197,7 @@ export const ProfileSettingsScreen: React.FC = () => {
         </View>
 
         {/* Menu Sections */}
+        <AdaptiveBannerAd screenName="ProfileSettings" placement="profileBanner" />
         {menuSections.map((sec) => (
           <View key={sec.id} style={styles.menuCard}>
             {sec.items.map((item, idx) => {

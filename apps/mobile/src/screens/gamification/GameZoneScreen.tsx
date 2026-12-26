@@ -15,6 +15,9 @@ import { ArrowLeft, RotateCcw, Sparkles, Trophy, CheckCircle2 } from 'lucide-rea
 import { RootStackParamList } from '../../navigation/types';
 import { useWalletStore } from '../../store/walletStore';
 import { useBottomTabSpacing } from '../../hooks/useBottomTabSpacing';
+import { useAds } from '../../components/ads/AdProvider';
+import { AdaptiveBannerAd } from '../../components/ads/AdaptiveBannerAd';
+import { NativeFeedAd } from '../../components/ads/NativeFeedAd';
 import {
   completeGameZoneApi,
   fetchPlayEarnActivitiesApi,
@@ -61,6 +64,7 @@ const GAMES: { id: GameId; name: string; category: string; color: string; badge?
 export const GameZoneScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const bottomSpacing = useBottomTabSpacing() + 24;
+  const { config, isNativeSdkReady, interstitial } = useAds();
   const { availablePoints, fetchSummary, fetchTransactions } = useWalletStore();
 
   const [activeGame, setActiveGame] = useState<GameId>('QUIZ_CHALLENGE');
@@ -149,6 +153,9 @@ export const GameZoneScreen: React.FC = () => {
         setRemainingAttempts(res.remainingAttempts);
         setShowVictoryModal(true);
         await Promise.all([fetchSummary(), fetchTransactions()]);
+        interstitial
+          .showAtNaturalBreak(config, isNativeSdkReady, Date.now(), 'gameCompletionInterstitial')
+          .catch(() => {});
       } catch (e: any) {
         setErrorMsg(e?.message || 'Reward claim nahi ho paya.');
       } finally {
@@ -235,6 +242,8 @@ export const GameZoneScreen: React.FC = () => {
             <Text style={styles.errorText}>{errorMsg}</Text>
           </View>
         )}
+        <AdaptiveBannerAd screenName="GameZone" placement="gamesBanner" />
+        <NativeFeedAd screenName="GameZone" placement="gamesNative" />
 
         {loading ? (
           <View style={styles.loadingCard}>

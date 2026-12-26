@@ -15,6 +15,8 @@ export * from './VideoPlaybackSession';
 export * from './ArticleReadingSession';
 export * from './WalletLedgerEntry';
 export * from './WithdrawalRequest';
+export * from './PayoutBeneficiary';
+export * from './RedemptionPolicy';
 export * from './YouTubeLearningSession';
 export * from './ExternalLinkSession';
 export * from './NewsArticle';
