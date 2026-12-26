@@ -7,29 +7,14 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (
-    mobile: string,
+    identifier: string,
     password: string,
     options?: { signal?: AbortSignal; timeoutMs?: number }
-  ) => Promise<
-    | {
-        mfaRequired: true;
-        mfaSessionToken: string;
-        maskedMobile: string;
-        message: string;
-        testOtp?: string;
-      }
-    | {
-        mfaRequired: false;
-        accessToken: string;
-        refreshToken: string;
-        admin: AdminUser;
-      }
-  >;
-  verifyMfa: (
-    mfaSessionToken: string,
-    otp: string,
-    options?: { signal?: AbortSignal; timeoutMs?: number }
-  ) => Promise<AdminUser>;
+  ) => Promise<{
+    accessToken: string;
+    refreshToken: string;
+    admin: AdminUser;
+  }>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -75,25 +60,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const login = async (
-    mobile: string,
+    identifier: string,
     password: string,
     options?: { signal?: AbortSignal; timeoutMs?: number }
   ) => {
-    const res = await api.login(mobile, password, options);
-    if (!res.data.mfaRequired && res.data.admin) {
+    const res = await api.login(identifier, password, options);
+    if (res.data?.admin) {
       setAdmin(res.data.admin);
     }
     return res.data;
-  };
-
-  const verifyMfa = async (
-    mfaSessionToken: string,
-    otp: string,
-    options?: { signal?: AbortSignal; timeoutMs?: number }
-  ) => {
-    const res = await api.verifyMfa(mfaSessionToken, otp, options);
-    setAdmin(res.data.admin);
-    return res.data.admin;
   };
 
   const logout = async () => {
@@ -120,7 +95,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!admin,
         isLoading,
         login,
-        verifyMfa,
         logout,
         refreshProfile,
       }}

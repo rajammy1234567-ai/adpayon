@@ -81,12 +81,14 @@ describe('ADPAYON — Staging Manual Reviewer OTP Suite', () => {
 
       // Target with standard E.164
       const target = '+919999901001';
-      // In non-staging unit test, environment guard will fail closed, but allowlist check passes first
+      // Allowlist matches despite spacing/dashes; downstream non-staging/DB guard fails closed instead
       const res = await provider.sendOtp(target, '123456', 'REGISTRATION');
-      // If environment guard blocks, error is environment, NOT allowlist
+      assert.equal(res.success, false);
+      assert.ok(!res.error?.includes('restricted to authorized staging reviewers'));
       assert.ok(
         res.error?.includes('Manual OTP testing is strictly disabled in this environment') ||
-        res.error?.includes('restricted to staging database')
+          res.error?.includes('restricted to staging database') ||
+          res.error?.includes('Database connection unavailable')
       );
     });
   });

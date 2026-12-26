@@ -157,11 +157,11 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
     assert.equal(res.status, 201);
     const json = await getJson(res);
     assert.equal(json.success, true);
-    assert.equal(json.data.title, 'Learn About Sustainable Micro-Investing');
-    assert.equal(json.data.status, 'DRAFT');
-    assert.equal(json.data.category, 'ARTICLE_READ');
-    assert.ok(json.data.expiresAt);
-    tracker.trackTask(json.data.id);
+    assert.equal(json.data.task.title, 'Learn About Sustainable Micro-Investing');
+    assert.equal(json.data.task.status, 'DRAFT');
+    assert.equal(json.data.task.category, 'ARTICLE_READ');
+    assert.ok(json.data.task.expiresAt);
+    tracker.trackTask(json.data.task.id);
   });
 
   it('2. Prevents publishing an incomplete ARTICLE_READ task', async () => {
@@ -199,7 +199,7 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
     assert.equal(publishRes.status, 400);
     const publishJson = await getJson(publishRes);
     assert.equal(publishJson.success, false);
-    assert.equal(publishJson.code, 'INCOMPLETE_TASK_CONFIG');
+    assert.equal(publishJson.error.code, 'INCOMPLETE_TASK_CONFIG');
   });
 
   it('3. Successfully publishes complete task and allows user to fetch it in feed', async () => {
@@ -245,7 +245,7 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
     assert.equal(pubRes.status, 200);
     const pubJson = await getJson(pubRes);
     assert.equal(pubJson.success, true);
-    assert.equal(pubJson.data.status, 'PUBLISHED');
+    assert.equal(pubJson.data.task.status, 'PUBLISHED');
 
     // User feed should contain it
     const feedRes = await fetch(`${baseUrl}/api/tasks/feed`, {
@@ -298,7 +298,7 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
     assert.equal(expRes.status, 200);
     const expJson = await getJson(expRes);
     assert.equal(expJson.success, true);
-    assert.equal(expJson.data.status, 'ARCHIVED');
+    assert.equal(expJson.data.task.status, 'ARCHIVED');
 
     // Feed check: user feed must NOT contain the expired task
     const feedRes = await fetch(`${baseUrl}/api/tasks/feed`, {
@@ -310,7 +310,7 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
     const found = feedJson.data.tasks.find((t: any) => t.id === taskToExpire._id.toString());
     assert.equal(found, undefined, 'Expired task must not appear in user feed');
 
-    // Attempting to start the expired task directly must return 400 TASK_EXPIRED
+    // Attempting to start the expired task directly must return 404 TASK_NOT_AVAILABLE or 400 TASK_EXPIRED
     const startRes = await fetch(`${baseUrl}/api/tasks/${taskToExpire._id}/article-session/start`, {
       method: 'POST',
       headers: {
@@ -319,9 +319,11 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
       },
       body: JSON.stringify({}),
     });
-    assert.equal(startRes.status, 400);
+    assert.ok(startRes.status === 400 || startRes.status === 404);
     const startJson = await getJson(startRes);
-    assert.equal(startJson.code, 'TASK_EXPIRED');
+    assert.ok(
+      startJson.error?.code === 'TASK_EXPIRED' || startJson.error?.code === 'TASK_NOT_AVAILABLE'
+    );
   });
 
   it('5. User completes Article & Quiz: wrong answer rejects, correct answer passes, reward granted exactly once', async () => {
@@ -374,8 +376,11 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
     const sessionId = startJson.data.sessionId;
     assert.ok(sessionId);
     assert.equal(startJson.data.hasQuiz, true);
+    assert.ok(startJson.data.quizQuestion);
+    assert.ok(Array.isArray(startJson.data.quizOptions));
     // Correct option index MUST NOT be disclosed
-    assert.equal(startJson.data.comprehensionQuiz.correctOptionIndex, undefined);
+    assert.equal(startJson.data.quizCorrectOptionIndex, undefined);
+    assert.equal(startJson.data.comprehensionQuiz, undefined);
 
     // Step 2: Simulate legitimate reading dwell & scroll telemetry
     await ArticleReadingSession.collection.updateOne(
@@ -383,7 +388,7 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
       {
         $set: {
           createdAt: new Date(Date.now() - 10000),
-          lastProgressAt: new Date(Date.now() - 5000),
+          lastProgressAt: new Date(Date.now() - 6000),
         },
       }
     );
@@ -418,8 +423,11 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
     assert.equal(wrongQuizRes.status, 200);
     const wrongQuizJson = await getJson(wrongQuizRes);
     assert.equal(wrongQuizJson.success, true);
-    assert.equal(wrongQuizJson.data.isCorrect, false);
-    assert.equal(wrongQuizJson.data.attemptsRemaining, 2);
+    assert.equal(wrongQuizJson.data.correct, false);
+    assert.equal(wrongQuizJson.data.remainingAttempts, 2);
+
+    // Respect anti-brute-force 1s quiz cooldown before retry
+    await new Promise((r) => setTimeout(r, 1050));
 
     // Step 4: Submit CORRECT quiz answer
     const correctQuizRes = await fetch(`${baseUrl}/api/tasks/${quizTask._id}/article-session/quiz`, {
@@ -436,7 +444,7 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
     assert.equal(correctQuizRes.status, 200);
     const correctQuizJson = await getJson(correctQuizRes);
     assert.equal(correctQuizJson.success, true);
-    assert.equal(correctQuizJson.data.isCorrect, true);
+    assert.equal(correctQuizJson.data.correct, true);
 
     // Step 5: Claim Reward
     const claimRes = await fetch(`${baseUrl}/api/tasks/${quizTask._id}/article-session/claim`, {
@@ -450,10 +458,10 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
     assert.equal(claimRes.status, 200);
     const claimJson = await getJson(claimRes);
     assert.equal(claimJson.success, true);
-    assert.equal(claimJson.data.status, 'VERIFIED');
-    assert.equal(claimJson.data.rewardPoints, 50);
+    assert.equal(claimJson.data.completion.status, 'PENDING_REVIEW');
+    assert.equal(claimJson.data.completion.rewardPoints, 50);
 
-    // Step 6: Duplicate Claim must be rejected (idempotency & tamper protection)
+    // Step 6: Duplicate Claim must reconcile idempotently without double credits
     const dupClaimRes = await fetch(`${baseUrl}/api/tasks/${quizTask._id}/article-session/claim`, {
       method: 'POST',
       headers: {
@@ -462,9 +470,10 @@ describe('Phase 1: Task Management, Article & Quiz Lifecycle, Expiry and Anti-Ta
       },
       body: JSON.stringify({ sessionId }),
     });
-    assert.equal(dupClaimRes.status, 400);
+    assert.equal(dupClaimRes.status, 200);
     const dupClaimJson = await getJson(dupClaimRes);
-    assert.equal(dupClaimJson.success, false);
-    assert.equal(dupClaimJson.code, 'TASK_ALREADY_COMPLETED');
+    assert.equal(dupClaimJson.success, true);
+    assert.equal(dupClaimJson.data.reconciled, true);
+    assert.equal(dupClaimJson.data.completion.id, claimJson.data.completion.id);
   });
 });

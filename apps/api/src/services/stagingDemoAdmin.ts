@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
-import { IUser, User, AdminAuditLog } from '../models';
+import { IUser, User, AdminAuditLog, AuthSession } from '../models';
 import { hashPassword } from './passwordService';
 import { normalizeIndianMobile, generateReferralCode } from '../controllers/auth.controller';
 
@@ -305,6 +305,8 @@ export async function ensureOwnerAdminFromEnv(): Promise<void> {
       demoPasswordOnly: false,
     };
     await existing.save();
+    await AuthSession.updateMany({ userId: existing._id, revokedAt: null }, { $set: { revokedAt: new Date() } });
+    await User.updateOne({ _id: existing._id }, { $inc: { sessionVersion: 1 } });
 
     await AdminAuditLog.create({
       adminId: existing._id,

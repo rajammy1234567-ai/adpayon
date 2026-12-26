@@ -35,6 +35,9 @@ export interface IUser extends Document {
   directReferralsCount: number;
   mobileVerified?: boolean;
   mobileVerifiedAt?: Date | null;
+  failedLoginAttempts?: number;
+  lockUntil?: Date | null;
+  sessionVersion?: number;
   streakCount?: number;
   metadata?: {
     language?: 'hi' | 'en';
@@ -125,6 +128,20 @@ const userSchema = new Schema<IUser>(
     mobileVerifiedAt: {
       type: Date,
       default: null,
+    },
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    lockUntil: {
+      type: Date,
+      default: null,
+    },
+    sessionVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     streakCount: {
       type: Number,

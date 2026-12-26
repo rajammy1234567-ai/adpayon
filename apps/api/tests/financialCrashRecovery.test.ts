@@ -202,7 +202,8 @@ describe('Financial Crash Recovery & Multi-Document Atomicity (adpayon_test)', (
           { $inc: { budgetBalancePaise: -40000, reservedBudgetPaise: 40000 } },
           { session }
         );
-        console.log('TX_MUTATED_HOLD');
+        const lsidB64 = session.id.id.buffer.toString('base64');
+        console.log('TX_MUTATED_HOLD:' + lsidB64);
         // Block forever until parent sends SIGKILL (simulating hard crash before commit)
         setTimeout(() => {}, 60000);
       })().catch((e) => { console.error(e); process.exit(1); });
@@ -213,16 +214,18 @@ describe('Financial Crash Recovery & Multi-Document Atomicity (adpayon_test)', (
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
-    await new Promise<void>((resolve, reject) => {
+    const lsidBase64 = await new Promise<string>((resolve, reject) => {
       const timeout = setTimeout(() => {
         child.kill('SIGKILL');
         reject(new Error('Child did not reach TX_MUTATED_HOLD in time'));
       }, 15_000);
       child.stdout.on('data', (chunk) => {
-        if (chunk.toString().includes('TX_MUTATED_HOLD')) {
+        const text = chunk.toString();
+        const match = text.match(/TX_MUTATED_HOLD:([A-Za-z0-9+/=]+)/);
+        if (match) {
           clearTimeout(timeout);
           child.kill('SIGKILL');
-          resolve();
+          resolve(match[1]);
         }
       });
       child.on('error', (err) => {
@@ -237,6 +240,12 @@ describe('Financial Crash Recovery & Multi-Document Atomicity (adpayon_test)', (
     const adv = await AdvertiserAccount.findById(advId).lean();
     assert.equal(adv?.budgetBalancePaise, 100_000, 'Balance must be rolled back after SIGKILL');
     assert.equal(adv?.reservedBudgetPaise, 0, 'Reserved budget must be rolled back after SIGKILL');
+
+    // Reap orphaned socket session after verifying rollback so Docker WSL2 proxy does not stall Test 3 for 60s
+    await mongoose.connection.db
+      ?.admin()
+      .command({ killSessions: [{ id: new mongoose.mongo.Binary(Buffer.from(lsidBase64, 'base64'), 4) }] })
+      .catch(() => {});
   });
 
   it('3. [Simulated Fault] Cross-module task approval + wallet credit + advertiser spend roll back together', async () => {

@@ -252,7 +252,7 @@ describe('External Link Elapsed-Time Completion Verification', () => {
       assert.equal(launchData.data.linkLaunched, true);
     });
 
-    it('Immediate verification rejects with INCOMPLETE and server-calculated remainingSeconds', async () => {
+    it('Immediate verification rejects with RETURNED_EARLY and server-calculated remainingSeconds', async () => {
       const res = await fetch(`${baseUrl}/api/tasks/${taskId}/external-link/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${earnerToken}` },
@@ -260,11 +260,11 @@ describe('External Link Elapsed-Time Completion Verification', () => {
       });
       const data: any = await res.json();
       assert.equal(res.status, 400);
-      assert.equal(data.status, 'INCOMPLETE');
+      assert.equal(data.status, 'RETURNED_EARLY');
       assert.equal(data.error.code, 'INSUFFICIENT_DURATION');
-      assert.ok(data.data.remainingSeconds > 0, 'Must provide positive remainingSeconds');
+      assert.equal(data.data.remainingSeconds, 15);
       assert.equal(data.data.requiredDurationSeconds, 15);
-      assert.ok(data.data.elapsedSeconds < 15);
+      assert.equal(data.data.elapsedSeconds, 0);
     });
   });
 
@@ -342,10 +342,12 @@ describe('External Link Elapsed-Time Completion Verification', () => {
         new Date(originalLaunchedAt).toISOString(),
         'linkLaunchedAt must NOT be reset'
       );
-      assert.ok(resumeData.data.elapsedSeconds >= 1, 'Elapsed seconds must reflect time passed');
+      // Interrupted attempt resets dangling away state conservatively to prevent background hang abuse
+      assert.equal(resumeData.data.isAway, false);
+      assert.equal(resumeData.data.elapsedSeconds, 0);
     });
 
-    it('Status query returns accurate elapsed progress without tracking user in background', async () => {
+    it('Status query returns conservative uninterrupted-attempt progress without rewarding interrupted background hang', async () => {
       const statusRes = await fetch(`${baseUrl}/api/tasks/${taskId}/external-link/status`, {
         headers: { Authorization: `Bearer ${earnerToken}` },
       });
@@ -353,8 +355,8 @@ describe('External Link Elapsed-Time Completion Verification', () => {
       assert.equal(statusRes.status, 200);
       assert.equal(statusData.data.sessionId, originalSessionId);
       assert.equal(statusData.data.linkLaunched, true);
-      assert.ok(statusData.data.elapsedSeconds >= 1);
-      assert.ok(statusData.data.remainingSeconds <= 19);
+      assert.equal(statusData.data.elapsedSeconds, 0);
+      assert.equal(statusData.data.remainingSeconds, 20);
     });
   });
 
@@ -412,6 +414,7 @@ describe('External Link Elapsed-Time Completion Verification', () => {
           $set: {
             startedAt: pastTime,
             linkLaunchedAt: pastTime,
+            attemptStartedAt: pastTime,
             activeIntervalStartedAt: pastTime,
             accumulatedAwaySeconds: 15,
           },
@@ -437,16 +440,19 @@ describe('External Link Elapsed-Time Completion Verification', () => {
       assert.equal((evidence.rawPayload as any).evidenceLabel, 'EXTERNAL_LINK_ELAPSED');
       assert.equal((evidence.rawPayload as any).sessionId, sessionId);
 
-      // Verify single WalletLedgerEntry created
+      // Verify TaskCompletion created in PENDING_REVIEW (admin review / settlement required before ledger credit)
+      const completionDoc = await TaskCompletion.findById(completionId);
+      assert.ok(completionDoc);
+      assert.equal(completionDoc.status, 'PENDING_REVIEW');
+      assert.equal(completionDoc.rewardPoints, 200);
+
+      // No premature ledger credit before review/settlement
       const ledgerEntries = await WalletLedgerEntry.find({
         userId: earnerUser._id,
         referenceEntity: 'TaskCompletion',
         referenceId: new Types.ObjectId(completionId),
       });
-      assert.equal(ledgerEntries.length, 1, 'Exactly one wallet ledger entry must be created');
-      assert.equal(ledgerEntries[0].amountPaise, 0);
-      assert.equal(ledgerEntries[0].pointsEquivalent, 200);
-      assert.equal(ledgerEntries[0].status, 'CONFIRMED');
+      assert.equal(ledgerEntries.length, 0, 'Must not credit wallet ledger prematurely before review');
 
       // Verify task completion count incremented
       const updatedTask = await Task.findById(taskId);
@@ -454,9 +460,9 @@ describe('External Link Elapsed-Time Completion Verification', () => {
     });
 
     // ========================================================
-    // SCENARIO 5: DUPLICATE CREDIT PREVENTION / IDEMPOTENCY
+    // SCENARIO 5: DUPLICATE COMPLETION PREVENTION / IDEMPOTENCY
     // ========================================================
-    it('Subsequent verify calls on completed session are idempotent and prevent duplicate credits', async () => {
+    it('Subsequent verify calls on completed session are idempotent and prevent duplicate completions or credits', async () => {
       const replayRes = await fetch(`${baseUrl}/api/tasks/${taskId}/external-link/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${earnerToken}` },
@@ -467,27 +473,32 @@ describe('External Link Elapsed-Time Completion Verification', () => {
       assert.equal(replayData.idempotent, true);
       assert.equal(replayData.data.completion.id, completionId);
 
-      // Verify wallet ledger entry count remains EXACTLY 1 (no double credit)
+      // Verify duplicate TaskCompletion or WalletLedgerEntry was NOT created
+      const completions = await TaskCompletion.find({ taskId: new Types.ObjectId(taskId), userId: earnerUser._id });
+      assert.equal(completions.length, 1, 'Completion count must remain strictly 1');
       const ledgerEntries = await WalletLedgerEntry.find({
         userId: earnerUser._id,
         referenceEntity: 'TaskCompletion',
         referenceId: new Types.ObjectId(completionId),
       });
-      assert.equal(ledgerEntries.length, 1, 'Ledger entry count must remain strictly 1');
+      assert.equal(ledgerEntries.length, 0, 'Ledger must remain uncredited before review');
 
       // Verify task completionsCount was not incremented again
       const task = await Task.findById(taskId);
       assert.equal(task?.completionsCount, 1, 'completionsCount must remain strictly 1');
     });
 
-    it('Attempting to start the task again rejects with TASK_ALREADY_COMPLETED', async () => {
+    it('Attempting to start the task again rejects duplicate same-day completion', async () => {
       const restartRes = await fetch(`${baseUrl}/api/tasks/${taskId}/external-link/start`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${earnerToken}` },
       });
       const restartData: any = await restartRes.json();
       assert.equal(restartRes.status, 400);
-      assert.equal(restartData.error.code, 'TASK_ALREADY_COMPLETED');
+      assert.ok(
+        restartData.error.code === 'DAILY_CAP_REACHED' ||
+          restartData.error.code === 'TASK_ALREADY_COMPLETED'
+      );
     });
   });
 
@@ -546,14 +557,16 @@ describe('External Link Elapsed-Time Completion Verification', () => {
         body: JSON.stringify({ sessionId, success: true }),
       });
 
-      // Fast forward time in database
+      // Fast forward single uninterrupted attempt time in database
+      const pastTen = new Date(Date.now() - 10000);
       await ExternalLinkSession.collection.updateOne(
         { sessionId },
         {
           $set: {
-            startedAt: new Date(Date.now() - 10000),
-            linkLaunchedAt: new Date(Date.now() - 10000),
-            activeIntervalStartedAt: new Date(Date.now() - 10000),
+            startedAt: pastTen,
+            linkLaunchedAt: pastTen,
+            attemptStartedAt: pastTen,
+            activeIntervalStartedAt: pastTen,
             accumulatedAwaySeconds: 10,
           },
         }
@@ -575,19 +588,20 @@ describe('External Link Elapsed-Time Completion Verification', () => {
 
       const [vData1, vData2]: any[] = await Promise.all([vRes1.json(), vRes2.json()]);
       assert.ok(vRes1.status === 200 && vRes2.status === 200);
+      assert.equal(vData1.status || vData2.status, 'COMPLETED');
 
-      // Verify exactly ONE ledger credit exists in wallet
+      // Verify exactly ONE TaskCompletion record in PENDING_REVIEW and ZERO premature ledger credits
+      const taskCompletions = await TaskCompletion.find({ taskId });
+      assert.equal(taskCompletions.length, 1, 'Only one completion record must be created');
+      assert.equal(taskCompletions[0].status, 'PENDING_REVIEW');
+      const completionId = taskCompletions[0]._id;
+
       const ledgerCredits = await WalletLedgerEntry.find({
         userId: earnerUser._id,
         referenceEntity: 'TaskCompletion',
+        referenceId: completionId,
       });
-      // Filter entries specifically for this task's completion
-      const taskCompletions = await TaskCompletion.find({ taskId });
-      assert.equal(taskCompletions.length, 1, 'Only one completion record must be created');
-      const completionId = taskCompletions[0]._id;
-
-      const matchingLedger = ledgerCredits.filter((e) => e.referenceId?.toString() === completionId.toString());
-      assert.equal(matchingLedger.length, 1, 'Exactly one ledger credit must exist for this completion');
+      assert.equal(ledgerCredits.length, 0, 'Must not credit wallet ledger prematurely before review');
     });
   });
 

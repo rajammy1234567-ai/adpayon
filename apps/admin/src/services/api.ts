@@ -201,49 +201,21 @@ class ApiClient {
 
   // --- Auth Endpoints ---
   public async login(
-    mobile: string,
+    identifier: string,
     password: string,
     options: { signal?: AbortSignal; timeoutMs?: number } = {}
   ) {
     const res = await this.request<{
       success: boolean;
-      data:
-        | {
-            mfaRequired: true;
-            mfaSessionToken: string;
-            maskedMobile: string;
-            message: string;
-            testOtp?: string;
-          }
-        | {
-            mfaRequired: false;
-            accessToken: string;
-            refreshToken: string;
-            admin: AdminUser;
-          };
+      data: {
+        mfaRequired?: boolean;
+        accessToken: string;
+        refreshToken: string;
+        admin: AdminUser;
+      };
     }>('/admin/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ mobile, password }),
-      ...options,
-    });
-    if (res.success && !res.data.mfaRequired && res.data.accessToken) {
-      this.setTokens(res.data.accessToken, res.data.refreshToken);
-      localStorage.setItem('adpayon_admin_user', JSON.stringify(res.data.admin));
-    }
-    return res;
-  }
-
-  public async verifyMfa(
-    mfaSessionToken: string,
-    otp: string,
-    options: { signal?: AbortSignal; timeoutMs?: number } = {}
-  ) {
-    const res = await this.request<{
-      success: boolean;
-      data: { accessToken: string; refreshToken: string; admin: AdminUser };
-    }>('/admin/auth/mfa-verify', {
-      method: 'POST',
-      body: JSON.stringify({ mfaSessionToken, otp }),
+      body: JSON.stringify({ identifier, mobile: identifier, password }),
       ...options,
     });
     if (res.success && res.data.accessToken) {
@@ -251,6 +223,13 @@ class ApiClient {
       localStorage.setItem('adpayon_admin_user', JSON.stringify(res.data.admin));
     }
     return res;
+  }
+
+  public async changeOwnPassword(currentPassword: string, newPassword: string) {
+    return this.request<{ success: boolean; message: string }>('/admin/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
   }
 
   public async logout() {
@@ -1170,30 +1149,42 @@ class ApiClient {
     );
   }
 
-  // --- Scoped Sub-Admin Management (Super Admin only) ---
+  // --- Scoped Admin & Sub-Admin Management (Super Admin only) ---
   public async listSubAdmins() {
     return this.request<{
       success: boolean;
       data: { subAdmins: any[]; availablePermissions: string[] };
-    }>('/admin/sub-admins');
+    }>('/admin/accounts');
   }
   public async createOrUpdateSubAdmin(payload: {
     mobile: string;
     name: string;
+    email?: string;
+    role?: 'ADMIN' | 'SUB_ADMIN';
+    fullAccess?: boolean;
     password?: string;
     permissions: string[];
   }) {
-    return this.request<{ success: boolean; data: { subAdmin: any } }>('/admin/sub-admins', {
+    return this.request<{ success: boolean; data: { subAdmin: any } }>('/admin/accounts', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   }
-  public async updateSubAdminPermissions(id: string, permissions: string[], isActive?: boolean) {
+  public async updateSubAdminPermissions(
+    id: string,
+    permissions?: string[],
+    isActive?: boolean,
+    extras?: { role?: 'ADMIN' | 'SUB_ADMIN'; fullAccess?: boolean; newPassword?: string }
+  ) {
     return this.request<{ success: boolean; data: { subAdmin: any } }>(
-      `/admin/sub-admins/${id}/permissions`,
+      `/admin/accounts/${id}`,
       {
         method: 'PUT',
-        body: JSON.stringify({ permissions, ...(isActive !== undefined ? { isActive } : {}) }),
+        body: JSON.stringify({
+          ...(permissions !== undefined ? { permissions } : {}),
+          ...(isActive !== undefined ? { isActive } : {}),
+          ...(extras || {}),
+        }),
       }
     );
   }

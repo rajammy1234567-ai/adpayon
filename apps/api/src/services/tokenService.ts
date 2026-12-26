@@ -9,6 +9,7 @@ export interface TokenPayload {
   userId: string;
   role: string;
   mobile: string;
+  sv?: number;
 }
 
 export interface SessionResult {
@@ -122,10 +123,12 @@ export async function createAuthSession(
     revokedAt: null,
   });
 
+  const user = await User.findById(userId).select('sessionVersion').lean();
   const accessToken = generateAccessToken({
     userId: userId.toString(),
     role,
     mobile,
+    sv: user?.sessionVersion || 0,
   });
 
   return {
@@ -229,4 +232,19 @@ export async function revokeAuthSessionByToken(rawRefreshToken: string): Promise
   } catch {
     return false;
   }
+}
+
+/**
+ * Revokes ALL active refresh sessions and increments sessionVersion so all
+ * previously issued access & refresh tokens are immediately invalidated.
+ */
+export async function revokeAllUserSessions(userId: Types.ObjectId): Promise<number> {
+  const [res] = await Promise.all([
+    AuthSession.updateMany(
+      { userId, revokedAt: null },
+      { $set: { revokedAt: new Date() } }
+    ),
+    User.updateOne({ _id: userId }, { $inc: { sessionVersion: 1 } }),
+  ]);
+  return res.modifiedCount || 0;
 }

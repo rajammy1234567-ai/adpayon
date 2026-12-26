@@ -1,24 +1,41 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  UserCheck,
   Shield,
   Phone,
   Key,
   LogOut,
   CheckCircle2,
-  Calendar,
   Lock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../services/api';
 
 export const AdminProfile: React.FC = () => {
   const { admin, logout } = useAuth();
   const navigate = useNavigate();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [pwdMsg, setPwdMsg] = useState('');
+  const [pwdErr, setPwdErr] = useState('');
 
   const handleLogout = async () => {
     await logout();
     navigate('/login');
+  };
+
+  const handleRotatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdMsg('');
+    setPwdErr('');
+    try {
+      const res = await api.changeOwnPassword(currentPassword, newPassword);
+      setPwdMsg(res.message || 'Password rotated cleanly.');
+      setCurrentPassword('');
+      setNewPassword('');
+    } catch (err: any) {
+      setPwdErr(err?.message || 'Password rotation failed');
+    }
   };
 
   return (
@@ -100,13 +117,45 @@ export const AdminProfile: React.FC = () => {
         <div className="rounded-xl border border-obsidian-700 bg-obsidian-800/30 p-4 text-xs text-slate-300 flex items-start gap-3">
           <Lock className="w-5 h-5 shrink-0 text-emerald-400 mt-0.5" />
           <div className="space-y-1 leading-relaxed">
-            <p className="font-semibold text-white">MFA Verified Session</p>
+            <p className="font-semibold text-white">Direct Password + Argon2id Session</p>
             <p className="text-slate-400">
-              Session secured via 2FA OTP verification and cryptographic Argon2id password hashing. Tokens are
-              short-lived and rotated on active API interactions.
+              Session secured via Argon2id password verification, account lockout controls, rate limits, and
+              role-based permission enforcement. Tokens are short-lived and audited on every administrative action.
             </p>
           </div>
         </div>
+
+        {!admin?.isDemoAdmin && (
+          <form onSubmit={handleRotatePassword} className="rounded-xl border border-obsidian-700 bg-obsidian-800/30 p-4 space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-white">Rotate Account Password</p>
+            {pwdErr && <p className="text-xs text-rose-400">{pwdErr}</p>}
+            {pwdMsg && <p className="text-xs text-emerald-400">{pwdMsg}</p>}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="password"
+                required
+                placeholder="Current Password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="rounded-lg border border-obsidian-600 bg-obsidian-900 px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="password"
+                required
+                placeholder="New Password (min 10 chars, mixed case + digit)"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="rounded-lg border border-obsidian-600 bg-obsidian-900 px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs"
+            >
+              Update Password
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

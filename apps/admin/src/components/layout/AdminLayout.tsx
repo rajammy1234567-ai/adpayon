@@ -108,10 +108,14 @@ export const AdminLayout: React.FC = () => {
     { to: '/profile', label: 'Admin Profile', icon: <UserCheck className="w-5 h-5" /> },
   ];
 
-  const isSubAdmin = admin?.role === 'SUB_ADMIN';
+  const isScopedAccount =
+    admin?.role === 'SUB_ADMIN' ||
+    (Array.isArray(admin?.subAdminPermissions) &&
+      admin.subAdminPermissions.length > 0 &&
+      !admin?.isSuperAdmin);
   const subPerms = admin?.subAdminPermissions || [];
   const navItems = allNavItems.filter((item) => {
-    if (!isSubAdmin) return true;
+    if (!isScopedAccount) return true;
     if (item.superAdminOnly) return false;
     if (item.requiredPermission) {
       if (item.requiredPermission === 'SOCIAL_MEDIA_REVIEW') {

@@ -30,9 +30,13 @@ describe('Initial 60-User Concurrent Pilot Capacity Benchmark (adpayon_test)', (
 
   before(async () => {
     const CONCURRENCY = 60;
-    server = app.listen(0, '127.0.0.1');
-    const addr = server.address() as any;
-    baseUrl = `http://127.0.0.1:${addr.port}`;
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const addr = server.address() as any;
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
     assert.ok(TEST_URI.includes('127.0.0.1:27027') && TEST_URI.includes('adpayon_test'));
     await mongoose.connect(TEST_URI, { dbName: 'adpayon_test' });
     setRechargeProviderOverride(mockRecharge);
@@ -85,13 +89,17 @@ describe('Initial 60-User Concurrent Pilot Capacity Benchmark (adpayon_test)', (
 
   after(async () => {
     setRechargeProviderOverride(null);
-    await RechargeTransaction.deleteMany({ userId: { $in: userIds } });
-    await WalletLedgerEntry.deleteMany({ userId: { $in: userIds } });
-    await UserNotification.deleteMany({ userId: { $in: userIds } });
-    await ShoppingMerchant.deleteMany({ name: 'Pilot60 Merchant' });
-    await User.deleteMany({ _id: { $in: userIds } });
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    await mongoose.disconnect();
+    if (mongoose.connection.readyState !== 0) {
+      await RechargeTransaction.deleteMany({ userId: { $in: userIds } });
+      await WalletLedgerEntry.deleteMany({ userId: { $in: userIds } });
+      await UserNotification.deleteMany({ userId: { $in: userIds } });
+      await ShoppingMerchant.deleteMany({ name: 'Pilot60 Merchant' });
+      await User.deleteMany({ _id: { $in: userIds } });
+      await mongoose.disconnect();
+    }
+    if (server?.listening) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it('60 concurrent users login, browse, query wallet/referrals/notifications, and run mock recharges with 0 errors', async () => {
@@ -125,7 +133,7 @@ describe('Initial 60-User Concurrent Pilot Capacity Benchmark (adpayon_test)', (
       tokens.map((tok) =>
         Promise.all([
           fetch(`${baseUrl}/api/shopping/merchants`, { headers: { Authorization: `Bearer ${tok}` } }).then((r) => r.status),
-          fetch(`${baseUrl}/api/wallet`, { headers: { Authorization: `Bearer ${tok}` } }).then((r) => r.status),
+          fetch(`${baseUrl}/api/wallet/summary`, { headers: { Authorization: `Bearer ${tok}` } }).then((r) => r.status),
           fetch(`${baseUrl}/api/referrals/summary`, { headers: { Authorization: `Bearer ${tok}` } }).then((r) => r.status),
           fetch(`${baseUrl}/api/notifications`, { headers: { Authorization: `Bearer ${tok}` } }).then((r) => r.status),
         ])

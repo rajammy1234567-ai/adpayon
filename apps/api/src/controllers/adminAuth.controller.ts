@@ -1,87 +1,67 @@
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
-import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { User, IUser, AdminAuditLog, AuthSecurityEvent, SUB_ADMIN_PERMISSIONS } from '../models';
 import { hashPassword, verifyPassword } from '../services/passwordService';
 import {
   CLIENT_DEMO_ADMIN_EMAIL,
   CLIENT_DEMO_ADMIN_MOBILE,
-  isClientDemoPasswordOnlyAllowed,
   isClientStagingContext,
   isDemoAdminUser,
 } from '../services/stagingDemoAdmin';
-import { createAndSendOtp, verifyOtpChallenge } from '../services/otpService';
-import { createAuthSession, revokeAuthSessionByToken } from '../services/tokenService';
+import { isSuperAdminUser } from '../middleware/adminAuth';
+import { createAuthSession, revokeAllUserSessions, revokeAuthSessionByToken } from '../services/tokenService';
 import { normalizeIndianMobile, sanitizeUser } from './auth.controller';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 
-const adminLoginSchema = z.object({
-  mobile: z.string().trim(),
-  password: z.string().min(1, 'Password is required'),
-});
+const MAX_ADMIN_FAILED_ATTEMPTS = 5;
+const ADMIN_LOCKOUT_MS = 15 * 60 * 1000;
 
-const adminMfaVerifySchema = z.object({
-  mfaSessionToken: z.string().trim().min(20, 'Valid MFA session token is required'),
-  otp: z.string().trim().length(6, 'Verification code must be 6 digits'),
-});
-
-interface MfaChallengePayload {
-  userId: string;
-  role: string;
-  purpose: 'ADMIN_MFA_CHALLENGE';
-}
+const adminLoginSchema = z
+  .object({
+    mobile: z.string().trim().optional(),
+    identifier: z.string().trim().optional(),
+    email: z.string().trim().optional(),
+    password: z.string().min(1, 'Password is required'),
+  })
+  .refine((d) => Boolean(d.mobile || d.identifier || d.email), {
+    message: 'Admin mobile number or email ID is required',
+  });
 
 /**
- * Strict Security Guard for Staging Admin MFA:
- * Permits in-portal test 2FA OTP delivery strictly for client-staging environment and database,
- * bounded by a MANDATORY, NON-EMPTY operator-approved allowlist (STAGING_ADMIN_MOBILES).
- * Rejects wildcards (*) and unrestricted mobile access.
- * Must verify password first before this is even evaluated.
+ * Resolves an admin login identifier (10-digit/+91 mobile OR email) safely.
  */
-export function isStagingAdminMfaAllowed(mobile: string, dbNameOverride?: string): boolean {
-  const isStagingEnv = env.APP_ENV === 'client_staging' || env.APP_ENV === 'staging';
-  const activeDb = dbNameOverride || mongoose.connection.db?.databaseName;
-  const isStagingDb = activeDb === 'adpayon_client_staging';
-  if (!isStagingEnv || !isStagingDb) {
-    return false;
+async function findAdminAccountByIdentifier(rawIdentifier: string): Promise<{
+  user: IUser | null;
+  normalizedIdentifier: string;
+}> {
+  const trimmed = rawIdentifier.trim();
+  if (trimmed.includes('@')) {
+    const email = trimmed.toLowerCase();
+    const user = await User.findOne({ email }).select('+passwordHash');
+    return { user, normalizedIdentifier: email };
   }
-  const configured = env.STAGING_ADMIN_MOBILES?.trim();
-  if (!configured || configured.length === 0) {
-    return false;
-  }
-  if (configured.includes('*') || configured.toUpperCase().includes('ALL')) {
-    logger.warn('Wildcard in STAGING_ADMIN_MOBILES is strictly prohibited. Refusing in-portal admin MFA OTP.');
-    return false;
-  }
-  const normalize10 = (num: string) => {
-    const digits = num.replace(/\D/g, '');
-    return digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits;
-  };
-
-  const target = normalize10(mobile);
-  const allowlist = configured
-    .split(',')
-    .map((m) => normalize10(m.trim()))
-    .filter(Boolean);
-
-  if (allowlist.length === 0) {
-    return false;
-  }
-  return allowlist.includes(target);
+  const normalizedMobile = normalizeIndianMobile(trimmed);
+  const user = await User.findOne({ mobile: normalizedMobile }).select('+passwordHash');
+  return { user, normalizedIdentifier: normalizedMobile };
 }
 
 /**
- * Sanitizes admin user object with role and permissions metadata.
+ * Sanitizes admin user object with role, Super Admin, and scoped permissions metadata.
  */
 function sanitizeAdminProfile(user: IUser) {
   const base = sanitizeUser(user);
   const demoAdmin = isDemoAdminUser(user);
+  const superAdmin = isSuperAdminUser(user);
+  const isScoped =
+    user.role === 'SUB_ADMIN' || user.metadata?.accountType === 'SCOPED_ADMIN';
+
   return {
     ...base,
     role: user.role,
+    isSuperAdmin: superAdmin,
     subAdminPermissions: demoAdmin ? [] : user.subAdminPermissions || [],
     isDemoAdmin: demoAdmin,
     permissions: demoAdmin
@@ -103,6 +83,8 @@ function sanitizeAdminProfile(user: IUser) {
           'play-earn:manage',
           'ads:preview',
         ]
+      : isScoped
+      ? [...(user.subAdminPermissions || [])]
       : [
           'admin:read',
           'admin:write',
@@ -110,14 +92,16 @@ function sanitizeAdminProfile(user: IUser) {
           'tasks:manage',
           'tasks:review',
           'audit:read',
+          ...(superAdmin ? ['admin:super'] : []),
         ],
   };
 }
 
 /**
  * POST /api/admin/auth/login
- * Step 1 of Admin Authentication: Verifies credentials, verifies ADMIN role,
- * and initiates an MFA challenge.
+ * Direct ID (mobile or email) + password authentication across all environments
+ * for Super Admin, Admin, Sub-Admin, and staging Demo Admin.
+ * No OTP or 2FA MFA challenge is required.
  */
 export async function loginAdmin(req: Request, res: Response): Promise<void> {
   const parsed = adminLoginSchema.safeParse(req.body);
@@ -129,32 +113,32 @@ export async function loginAdmin(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const { mobile, password } = parsed.data;
+  const rawId = (parsed.data.identifier || parsed.data.mobile || parsed.data.email || '').trim();
+  const { password } = parsed.data;
 
-  let normalizedMobile: string;
+  let lookup: { user: IUser | null; normalizedIdentifier: string };
   try {
-    normalizedMobile = normalizeIndianMobile(mobile);
+    lookup = await findAdminAccountByIdentifier(rawId);
   } catch (err: any) {
     res.status(400).json({
       success: false,
-      error: { code: 'INVALID_MOBILE', message: err.message },
+      error: { code: 'INVALID_IDENTIFIER', message: err.message },
     });
     return;
   }
 
-  // 1. Fetch user by normalized mobile including passwordHash
-  const user = await User.findOne({ mobile: normalizedMobile }).select('+passwordHash');
+  const { user, normalizedIdentifier } = lookup;
   if (!user) {
     res.status(401).json({
       success: false,
-      error: { code: 'INVALID_CREDENTIALS', message: 'Invalid administrative mobile or password' },
+      error: { code: 'INVALID_CREDENTIALS', message: 'Invalid administrative ID or password' },
     });
     return;
   }
 
-  // 2. Strict ADMIN or SUB_ADMIN role verification
+  // 1. Strict ADMIN or SUB_ADMIN role verification
   if (user.role !== 'ADMIN' && user.role !== 'SUB_ADMIN') {
-    logger.warn({ mobile: normalizedMobile, role: user.role, ip: req.ip }, 'SECURITY ALERT: Non-admin attempted admin login');
+    logger.warn({ identifier: normalizedIdentifier, role: user.role, ip: req.ip }, 'SECURITY ALERT: Non-admin attempted admin login');
     await AuthSecurityEvent.create({
       userId: user._id,
       eventType: 'LOGIN_FAILURE',
@@ -171,6 +155,18 @@ export async function loginAdmin(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  // 2. Demo Admin restricted strictly to client_staging
+  if (isDemoAdminUser(user) && !isClientStagingContext()) {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'FORBIDDEN_DEMO_ENVIRONMENT',
+        message: 'Client demo admin accounts are strictly restricted to client_staging.',
+      },
+    });
+    return;
+  }
+
   // 3. Status verification
   if (user.status !== 'ACTIVE') {
     res.status(403).json({
@@ -180,204 +176,114 @@ export async function loginAdmin(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // 4. Verify password with Argon2id
-  const isMatch = await verifyPassword(user.passwordHash, password);
-  if (!isMatch) {
-    logger.warn({ mobile: normalizedMobile, ip: req.ip }, 'SECURITY ALERT: Failed admin password verification');
-    res.status(401).json({
-      success: false,
-      error: { code: 'INVALID_CREDENTIALS', message: 'Invalid administrative mobile or password' },
-    });
-    return;
-  }
-
-  // 4b. Local sandbox-only direct password login (strictly disabled in production/staging)
-  const activeDbName = mongoose.connection.db?.databaseName;
-  const isLocalSandbox =
-    env.NODE_ENV === 'sandbox' &&
-    env.APP_ENV !== 'production' &&
-    env.APP_ENV !== 'client_staging' &&
-    env.APP_ENV !== 'staging' &&
-    activeDbName === 'adpayon_sandbox';
-
-  let isStagingOwnerDirectLogin = false;
-
-  if (
-    process.env.STAGING_OWNER_PASSWORD_ONLY === 'true' &&
-    env.APP_ENV === 'client_staging' &&
-    activeDbName === 'adpayon_client_staging' &&
-    user.metadata?.accountType === 'OWNER_ADMIN' &&
-    user.metadata?.isDemoAdmin !== true &&
-    env.OWNER_ADMIN_MOBILE
-  ) {
-    try {
-      isStagingOwnerDirectLogin =
-        normalizedMobile === normalizeIndianMobile(env.OWNER_ADMIN_MOBILE);
-    } catch {
-      isStagingOwnerDirectLogin = false;
-    }
-  }
-
-  if (isLocalSandbox || isStagingOwnerDirectLogin || isClientDemoPasswordOnlyAllowed(user)) {
-    const ipAddress = req.ip || '127.0.0.1';
-    const userAgent = req.headers['user-agent'] || (isLocalSandbox ? 'AdpayonSandboxAdmin' : 'AdpayonClientDemoAdmin');
-    const session = await createAuthSession(user._id, user.role, user.mobile!, userAgent, ipAddress);
-
-    await AdminAuditLog.create({
-      adminId: user._id,
-      action: isStagingOwnerDirectLogin ? 'ADMIN_OWNER_DIRECT_LOGIN_SUCCESS' : isLocalSandbox ? 'ADMIN_SANDBOX_DIRECT_LOGIN_SUCCESS' : 'ADMIN_DEMO_LOGIN_SUCCESS',
-      targetEntity: 'AdminSession',
-      targetId: user._id.toString(),
-      details: { ip: ipAddress, userAgent, sandboxDirectLogin: isLocalSandbox, ownerDirectLogin: isStagingOwnerDirectLogin, demoPasswordOnly: !isLocalSandbox && !isStagingOwnerDirectLogin },
-      ipAddress,
-    });
-
-    res.status(200).json({
-      success: true,
-      data: {
-        mfaRequired: false,
-        accessToken: session.accessToken,
-        refreshToken: session.refreshToken,
-        admin: sanitizeAdminProfile(user),
-      },
-    });
-    return;
-  }
-
-  // 5. Generate short-lived MFA challenge token (valid 5 minutes)
-  const challengePayload: MfaChallengePayload = {
-    userId: user._id.toString(),
-    role: user.role,
-    purpose: 'ADMIN_MFA_CHALLENGE',
-  };
-
-  const mfaSessionToken = jwt.sign(challengePayload, env.JWT_ACCESS_SECRET, {
-    algorithm: 'HS256',
-    expiresIn: '5m',
-    issuer: 'adpayon-admin-api',
-  });
-
-  // 6. Dispatch 2FA OTP to registered admin mobile using isolated ADMIN_MFA purpose
-  const otpResult = await createAndSendOtp(user.mobile!, 'ADMIN_MFA', req.ip);
-  if (!otpResult.success) {
-    const isRateLimited =
-      otpResult.errorCode === 'OTP_COOLDOWN_ACTIVE' ||
-      otpResult.errorCode === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
-      otpResult.errorCode === 'OTP_DAILY_LIMIT_EXCEEDED' ||
-      otpResult.errorCode === 'OTP_IN_FLIGHT';
-
-    if (isRateLimited && otpResult.retryAfterSeconds) {
-      res.setHeader('Retry-After', String(otpResult.retryAfterSeconds));
-    }
-
-    logger.warn(
-      { mobileMasked: `${user.mobile!.slice(0, 4)}••••${user.mobile!.slice(-2)}`, code: otpResult.errorCode },
-      'Admin 2FA OTP dispatch blocked or unavailable'
-    );
-    res.status(isRateLimited ? 429 : 503).json({
+  // 4. Account lockout check
+  const now = new Date();
+  if (user.lockUntil && user.lockUntil > now) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((user.lockUntil.getTime() - now.getTime()) / 1000));
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    res.status(423).json({
       success: false,
       error: {
-        code: otpResult.errorCode || 'SMS_PROVIDER_UNAVAILABLE',
-        message: otpResult.error || 'Failed to dispatch verification code',
-        ...(otpResult.retryAfterSeconds ? { retryAfterSeconds: otpResult.retryAfterSeconds } : {}),
+        code: 'ACCOUNT_LOCKED',
+        message: `Account temporarily locked due to repeated failed logins. Try again in ${Math.ceil(retryAfterSeconds / 60)} minute(s).`,
+        retryAfterSeconds,
       },
     });
     return;
   }
 
-  // Mask mobile for security display (e.g., +91 ••••• ••210)
-  const maskedMobile = (user.mobile || '').replace(/(\+\d{2})(\d{5})(\d{3})(\d{2})/, '$1 ••••• ••$4');
-  const canDiscloseAdminMfa = isStagingAdminMfaAllowed(user.mobile!);
+  // 5. Verify password with Argon2id
+  const isMatch = await verifyPassword(user.passwordHash, password);
+  if (!isMatch) {
+    const nextAttempts = (user.failedLoginAttempts || 0) + 1;
+    const shouldLock = nextAttempts >= MAX_ADMIN_FAILED_ATTEMPTS;
+    const lockUntil = shouldLock ? new Date(Date.now() + ADMIN_LOCKOUT_MS) : null;
 
-  res.status(200).json({
-    success: true,
-    data: {
-      mfaRequired: true,
-      mfaSessionToken,
-      maskedMobile,
-      message: 'MFA challenge initiated. Please enter the 6-digit code sent to your registered mobile.',
-      ...(canDiscloseAdminMfa && otpResult.rawOtp ? { testOtp: otpResult.rawOtp } : {}),
-    },
-  });
-}
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          failedLoginAttempts: nextAttempts,
+          ...(shouldLock ? { lockUntil } : {}),
+        },
+      }
+    );
 
-/**
- * POST /api/admin/auth/mfa-verify
- * Step 2 of Admin Authentication: Verifies MFA OTP and issues full admin session tokens.
- */
-export async function verifyAdminMfa(req: Request, res: Response): Promise<void> {
-  const parsed = adminMfaVerifySchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({
-      success: false,
-      error: { code: 'VALIDATION_ERROR', details: parsed.error.format() },
+    await AuthSecurityEvent.create({
+      userId: user._id,
+      eventType: 'LOGIN_FAILURE',
+      mobile: user.mobile,
+      ipAddress: req.ip || 'unknown',
+      userAgent: req.headers['user-agent'] || 'unknown',
+      metadata: {
+        attemptedRole: user.role,
+        failedLoginAttempts: nextAttempts,
+        locked: shouldLock,
+      },
     });
-    return;
-  }
 
-  const { mfaSessionToken, otp } = parsed.data;
+    logger.warn({ identifier: normalizedIdentifier, ip: req.ip, nextAttempts, locked: shouldLock }, 'SECURITY ALERT: Failed admin password verification');
 
-  // 1. Decode and verify MFA challenge token
-  let decoded: MfaChallengePayload;
-  try {
-    decoded = jwt.verify(mfaSessionToken, env.JWT_ACCESS_SECRET, {
-      algorithms: ['HS256'],
-      issuer: 'adpayon-admin-api',
-    }) as MfaChallengePayload;
-  } catch (err: any) {
+    if (shouldLock) {
+      const retryAfterSeconds = Math.ceil(ADMIN_LOCKOUT_MS / 1000);
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      res.status(423).json({
+        success: false,
+        error: {
+          code: 'ACCOUNT_LOCKED',
+          message: 'Too many failed login attempts. Admin account locked for 15 minutes.',
+          retryAfterSeconds,
+        },
+      });
+      return;
+    }
+
     res.status(401).json({
       success: false,
-      error: { code: 'MFA_CHALLENGE_EXPIRED', message: 'MFA session challenge has expired or is invalid. Please log in again.' },
+      error: { code: 'INVALID_CREDENTIALS', message: 'Invalid administrative ID or password' },
     });
     return;
   }
 
-  if (decoded.purpose !== 'ADMIN_MFA_CHALLENGE' || decoded.role !== 'ADMIN') {
-    res.status(403).json({
-      success: false,
-      error: { code: 'FORBIDDEN', message: 'Invalid MFA challenge context' },
-    });
-    return;
+  // 6. Reset lockout counters & issue direct session (no MFA across all environments)
+  if ((user.failedLoginAttempts || 0) > 0 || user.lockUntil) {
+    await User.updateOne(
+      { _id: user._id },
+      { $set: { failedLoginAttempts: 0, lockUntil: null } }
+    );
   }
 
-  // 2. Fetch admin user from DB
-  const user = await User.findById(decoded.userId);
-  if (!user || user.role !== 'ADMIN' || user.status !== 'ACTIVE') {
-    res.status(403).json({
-      success: false,
-      error: { code: 'FORBIDDEN', message: 'Administrator account inactive or unverified' },
-    });
-    return;
-  }
-
-  // 3. Verify OTP challenge bound strictly to ADMIN_MFA purpose
-  const otpResult = await verifyOtpChallenge(user.mobile!, otp, 'ADMIN_MFA', req.ip);
-  if (!otpResult.success) {
-    res.status(400).json({
-      success: false,
-      error: { code: 'INVALID_MFA_OTP', message: otpResult.reason || 'Invalid or expired 2FA verification code' },
-    });
-    return;
-  }
-
-  // 4. Create authentic administrative session
   const ipAddress = req.ip || '127.0.0.1';
   const userAgent = req.headers['user-agent'] || 'AdpayonAdminPortal';
-  const session = await createAuthSession(user._id, user.role, user.mobile!, userAgent, ipAddress);
+  const session = await createAuthSession(
+    user._id,
+    user.role,
+    user.mobile || user.email || user._id.toString(),
+    userAgent,
+    ipAddress
+  );
 
-  // 5. Append-only Admin Audit Logging
   await AdminAuditLog.create({
     adminId: user._id,
     action: 'ADMIN_LOGIN_SUCCESS',
     targetEntity: 'AdminSession',
     targetId: user._id.toString(),
-    details: { ip: ipAddress, userAgent },
+    details: {
+      ip: ipAddress,
+      userAgent,
+      role: user.role,
+      isSuperAdmin: isSuperAdminUser(user),
+      isDemoAdmin: isDemoAdminUser(user),
+      environment: env.APP_ENV || env.NODE_ENV,
+      directPasswordLogin: true,
+    },
     ipAddress,
   });
 
   res.status(200).json({
     success: true,
     data: {
+      mfaRequired: false,
       accessToken: session.accessToken,
       refreshToken: session.refreshToken,
       admin: sanitizeAdminProfile(user),
@@ -426,6 +332,79 @@ export async function getAdminProfile(req: AuthenticatedRequest, res: Response):
   });
 }
 
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required'),
+  newPassword: z
+    .string()
+    .min(10, 'New password must be at least 10 characters long')
+    .max(128)
+    .refine(
+      (p) => /[A-Z]/.test(p) && /[a-z]/.test(p) && /[0-9]/.test(p),
+      'Password must include uppercase, lowercase, and numeric characters'
+    ),
+});
+
+/**
+ * POST /api/admin/auth/change-password
+ * Allows authenticated Admin / Sub-Admin (never Demo Admin) to rotate their own password.
+ */
+export async function changeOwnAdminPassword(req: AuthenticatedRequest, res: Response): Promise<void> {
+  if (isDemoAdminUser(req.user)) {
+    res.status(403).json({
+      success: false,
+      error: { code: 'FORBIDDEN_DEMO_RESTRICTED', message: 'Demo admin password cannot be changed here.' },
+    });
+    return;
+  }
+
+  const parsed = changePasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid password payload' },
+    });
+    return;
+  }
+
+  const adminUser = await User.findById(req.user!._id).select('+passwordHash');
+  if (!adminUser || (adminUser.role !== 'ADMIN' && adminUser.role !== 'SUB_ADMIN') || adminUser.status !== 'ACTIVE') {
+    res.status(403).json({
+      success: false,
+      error: { code: 'FORBIDDEN', message: 'Administrative account inactive or unauthorized' },
+    });
+    return;
+  }
+
+  const isValid = await verifyPassword(adminUser.passwordHash, parsed.data.currentPassword);
+  if (!isValid) {
+    res.status(401).json({
+      success: false,
+      error: { code: 'INVALID_CREDENTIALS', message: 'Current password verification failed' },
+    });
+    return;
+  }
+
+  adminUser.passwordHash = await hashPassword(parsed.data.newPassword);
+  adminUser.failedLoginAttempts = 0;
+  adminUser.lockUntil = null;
+  await adminUser.save();
+  await revokeAllUserSessions(adminUser._id);
+
+  await AdminAuditLog.create({
+    adminId: adminUser._id,
+    action: 'ADMIN_PASSWORD_ROTATED',
+    targetEntity: 'User',
+    targetId: adminUser._id.toString(),
+    details: { role: adminUser.role },
+    ipAddress: req.ip || '127.0.0.1',
+  });
+
+  res.status(200).json({
+    success: true,
+    message: 'Password rotated successfully.',
+  });
+}
+
 const updateAdminMobileSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
   newMobile: z.string().trim(),
@@ -433,8 +412,6 @@ const updateAdminMobileSchema = z.object({
 
 /**
  * PUT /api/admin/auth/admin-mobile
- * Allows an authenticated full Owner/Super-Admin (never Demo Admin) to configure
- * their actual registered administrator mobile number after password re-verification.
  */
 export async function updateAdminMobile(req: AuthenticatedRequest, res: Response): Promise<void> {
   const parsed = updateAdminMobileSchema.safeParse(req.body);
@@ -514,8 +491,6 @@ const provisionDemoAdminSchema = z.object({
 
 /**
  * POST /api/admin/staging/demo-admin
- * Staging-only endpoint (Owner/Full Admin only) to create or rotate the designated
- * Client Demo Admin account in adpayon_client_staging without exposing secrets in Git.
  */
 export async function provisionStagingDemoAdmin(req: AuthenticatedRequest, res: Response): Promise<void> {
   if (!isClientStagingContext()) {
@@ -560,6 +535,8 @@ export async function provisionStagingDemoAdmin(req: AuthenticatedRequest, res: 
     demoAdmin.passwordHash = passwordHash;
     demoAdmin.role = 'ADMIN';
     demoAdmin.status = 'ACTIVE';
+    demoAdmin.failedLoginAttempts = 0;
+    demoAdmin.lockUntil = null;
     demoAdmin.metadata = {
       ...(demoAdmin.metadata || {}),
       accountType: 'CLIENT_DEMO_ADMIN',
@@ -567,6 +544,7 @@ export async function provisionStagingDemoAdmin(req: AuthenticatedRequest, res: 
       demoPasswordOnly: true,
     };
     await demoAdmin.save();
+    await revokeAllUserSessions(demoAdmin._id);
   }
 
   await AdminAuditLog.create({
@@ -591,12 +569,12 @@ const authorizeClientAdminSchema = z.object({
   password: z.string().min(12, 'Administrator password must be at least 12 characters'),
   name: z.string().trim().min(2).max(100),
   email: z.string().email().optional(),
+  permissions: z.array(z.enum(SUB_ADMIN_PERMISSIONS)).optional(),
 });
 
 /**
  * POST /api/admin/auth/client-admins
- * Authenticated Owner/Full Admin endpoint to authorize or update a Client Admin account.
- * Client Admin accounts created here ALWAYS require real SMS ADMIN_MFA on login (never password-only).
+ * Super Admin endpoint to authorize/update an Admin account (direct ID + password login).
  */
 export async function authorizeClientAdmin(req: AuthenticatedRequest, res: Response): Promise<void> {
   const parsed = authorizeClientAdminSchema.safeParse(req.body);
@@ -631,6 +609,8 @@ export async function authorizeClientAdmin(req: AuthenticatedRequest, res: Respo
   }
 
   const passwordHash = await hashPassword(parsed.data.password);
+  const perms = Array.from(new Set(parsed.data.permissions || []));
+  const accountType = perms.length > 0 ? 'SCOPED_ADMIN' : 'CLIENT_ADMIN';
   let adminUser = await User.findOne({ mobile: normalizedMobile });
 
   if (!adminUser) {
@@ -641,6 +621,7 @@ export async function authorizeClientAdmin(req: AuthenticatedRequest, res: Respo
       name: parsed.data.name,
       passwordHash,
       role: 'ADMIN',
+      subAdminPermissions: perms,
       status: 'ACTIVE',
       mobileVerified: true,
       mobileVerifiedAt: new Date(),
@@ -648,9 +629,8 @@ export async function authorizeClientAdmin(req: AuthenticatedRequest, res: Respo
       metadata: {
         language: 'en',
         kycStatus: 'VERIFIED',
-        accountType: 'CLIENT_ADMIN',
+        accountType,
         isDemoAdmin: false,
-        demoPasswordOnly: false,
       },
     });
   } else {
@@ -658,16 +638,19 @@ export async function authorizeClientAdmin(req: AuthenticatedRequest, res: Respo
     if (parsed.data.email) adminUser.email = parsed.data.email.toLowerCase();
     adminUser.passwordHash = passwordHash;
     adminUser.role = 'ADMIN';
+    adminUser.subAdminPermissions = perms;
     adminUser.status = 'ACTIVE';
+    adminUser.failedLoginAttempts = 0;
+    adminUser.lockUntil = null;
     adminUser.mobileVerified = true;
     if (!adminUser.mobileVerifiedAt) adminUser.mobileVerifiedAt = new Date();
     adminUser.metadata = {
       ...(adminUser.metadata || {}),
-      accountType: 'CLIENT_ADMIN',
+      accountType,
       isDemoAdmin: false,
-      demoPasswordOnly: false,
     };
     await adminUser.save();
+    await revokeAllUserSessions(adminUser._id);
   }
 
   await AdminAuditLog.create({
@@ -677,45 +660,58 @@ export async function authorizeClientAdmin(req: AuthenticatedRequest, res: Respo
     targetId: adminUser._id.toString(),
     details: {
       mobileMasked: `${normalizedMobile.slice(0, 4)}••••${normalizedMobile.slice(-2)}`,
-      mfaEnforced: true,
+      mfaEnforced: false,
+      accountType,
+      subAdminPermissions: perms,
     },
     ipAddress: req.ip || '127.0.0.1',
   });
 
   res.status(200).json({
     success: true,
-    message: 'Client administrator authorized with mandatory SMS MFA.',
+    message: 'Administrator authorized for direct ID + password login.',
     data: { admin: sanitizeAdminProfile(adminUser) },
   });
 }
 
-// ======================= SCOPED SUB-ADMIN MANAGEMENT (SUPER ADMIN ONLY) =======================
+// ======================= SUPER ADMIN: ADMIN & SUB-ADMIN ACCOUNT MANAGEMENT =======================
 
-const subAdminCreateSchema = z.object({
+const adminAccountCreateSchema = z.object({
   mobile: z.string().trim().min(10).max(16),
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().optional().or(z.literal('')),
-  password: z.string().min(8).max(100),
-  permissions: z.array(z.enum(SUB_ADMIN_PERMISSIONS)).min(1),
+  role: z.enum(['ADMIN', 'SUB_ADMIN']).optional().default('SUB_ADMIN'),
+  fullAccess: z.boolean().optional().default(false),
+  password: z.string().min(10, 'Password must be at least 10 characters').max(128).optional(),
+  permissions: z.array(z.enum(SUB_ADMIN_PERMISSIONS)).optional().default([]),
 });
 
 export async function listSubAdmins(_req: AuthenticatedRequest, res: Response): Promise<void> {
-  const subs = await User.find({ role: 'SUB_ADMIN' })
-    .select('_id name mobile email status role subAdminPermissions createdAt')
-    .sort({ createdAt: -1 })
+  const accounts = await User.find({ role: { $in: ['ADMIN', 'SUB_ADMIN'] } })
+    .select('_id name mobile email status role subAdminPermissions metadata createdAt')
+    .sort({ role: 1, createdAt: -1 })
     .lean();
+
+  const nonDemo = accounts.filter(
+    (a) => !(a.metadata?.accountType === 'CLIENT_DEMO_ADMIN' && a.metadata?.isDemoAdmin === true)
+  );
 
   res.status(200).json({
     success: true,
     data: {
       availablePermissions: [...SUB_ADMIN_PERMISSIONS],
-      subAdmins: subs.map((s) => ({
+      subAdmins: nonDemo.map((s) => ({
         id: s._id.toString(),
         name: s.name,
-        mobile: s.mobile,
+        mobile: s.mobile || '',
         email: s.email || '',
         status: s.status,
         role: s.role,
+        isSuperAdmin:
+          s.role === 'ADMIN' &&
+          s.metadata?.accountType !== 'SCOPED_ADMIN' &&
+          s.metadata?.accountType !== 'CLIENT_ADMIN',
+        accountType: s.metadata?.accountType || s.role,
         subAdminPermissions: s.subAdminPermissions || [],
         createdAt: s.createdAt,
       })),
@@ -724,11 +720,11 @@ export async function listSubAdmins(_req: AuthenticatedRequest, res: Response): 
 }
 
 export async function createOrUpdateSubAdmin(req: AuthenticatedRequest, res: Response): Promise<void> {
-  const parsed = subAdminCreateSchema.safeParse(req.body);
+  const parsed = adminAccountCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
       success: false,
-      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid sub-admin payload' },
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid account payload' },
     });
     return;
   }
@@ -741,50 +737,110 @@ export async function createOrUpdateSubAdmin(req: AuthenticatedRequest, res: Res
     return;
   }
 
-  const existing = await User.findOne({ mobile: normalizedMobile });
-  if (existing && existing.role === 'ADMIN') {
-    res.status(409).json({
+  if (normalizedMobile === CLIENT_DEMO_ADMIN_MOBILE) {
+    res.status(400).json({
       success: false,
-      error: { code: 'CANNOT_DOWNGRADE_ADMIN', message: 'Cannot convert a Super Admin account into Sub-Admin.' },
+      error: { code: 'RESERVED_DEMO_MOBILE', message: 'Cannot overwrite reserved demo mobile.' },
     });
     return;
   }
 
-  const passwordHash = await hashPassword(parsed.data.password);
-  const perms = Array.from(new Set(parsed.data.permissions));
+  const targetRole = parsed.data.role;
+  const perms = Array.from(new Set(parsed.data.permissions || []));
+  if (targetRole === 'SUB_ADMIN' && perms.length === 0) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Sub-Admin accounts require at least one scoped permission.' },
+    });
+    return;
+  }
+  if (targetRole === 'ADMIN' && !parsed.data.fullAccess && perms.length === 0) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Scoped Admin requires permissions unless fullAccess is explicitly granted.',
+      },
+    });
+    return;
+  }
 
-  let subUser = existing;
-  if (!subUser) {
+  const existing = await User.findOne({ mobile: normalizedMobile }).select('+passwordHash');
+  if (existing && existing._id.equals(req.user!._id)) {
+    res.status(409).json({
+      success: false,
+      error: { code: 'SELF_MODIFICATION_BLOCKED', message: 'Use profile settings to rotate your own password.' },
+    });
+    return;
+  }
+
+  if (!existing && !parsed.data.password) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'PASSWORD_REQUIRED', message: 'A strong password (min 10 characters) is required for a new account.' },
+    });
+    return;
+  }
+
+  const accountType =
+    targetRole === 'ADMIN'
+      ? parsed.data.fullAccess
+        ? 'OWNER_ADMIN'
+        : 'SCOPED_ADMIN'
+      : 'SUB_ADMIN';
+
+  const passwordHash = parsed.data.password ? await hashPassword(parsed.data.password) : undefined;
+
+  let acct = existing;
+  if (!acct) {
     const suffix = Math.random().toString(36).slice(2, 8).toUpperCase();
-    subUser = await User.create({
+    acct = await User.create({
       mobile: normalizedMobile,
       ...(parsed.data.email ? { email: parsed.data.email.toLowerCase() } : {}),
       name: parsed.data.name,
-      passwordHash,
-      role: 'SUB_ADMIN',
-      subAdminPermissions: perms,
+      passwordHash: passwordHash!,
+      role: targetRole,
+      subAdminPermissions: targetRole === 'ADMIN' && parsed.data.fullAccess ? [] : perms,
       status: 'ACTIVE',
       mobileVerified: true,
       mobileVerifiedAt: new Date(),
-      referralCode: `SUBADM${suffix}`,
-      metadata: { language: 'en', accountType: 'SUB_ADMIN' },
+      referralCode: `${targetRole === 'ADMIN' ? 'ADM' : 'SUBADM'}${suffix}`,
+      metadata: { language: 'en', accountType, isDemoAdmin: false },
     });
   } else {
-    subUser.name = parsed.data.name;
-    if (parsed.data.email) subUser.email = parsed.data.email.toLowerCase();
-    subUser.passwordHash = passwordHash;
-    subUser.role = 'SUB_ADMIN';
-    subUser.subAdminPermissions = perms;
-    subUser.status = 'ACTIVE';
-    await subUser.save();
+    acct.name = parsed.data.name;
+    if (parsed.data.email) acct.email = parsed.data.email.toLowerCase();
+    if (passwordHash) {
+      acct.passwordHash = passwordHash;
+      acct.failedLoginAttempts = 0;
+      acct.lockUntil = null;
+    }
+    acct.role = targetRole;
+    acct.subAdminPermissions = targetRole === 'ADMIN' && parsed.data.fullAccess ? [] : perms;
+    acct.status = 'ACTIVE';
+    acct.metadata = {
+      ...(acct.metadata || {}),
+      accountType,
+      isDemoAdmin: false,
+    };
+    await acct.save();
+    if (passwordHash) {
+      await revokeAllUserSessions(acct._id);
+    }
   }
 
   await AdminAuditLog.create({
     adminId: req.user!._id,
-    action: 'SUB_ADMIN_PROVISIONED',
+    action: targetRole === 'ADMIN' ? 'ADMIN_ACCOUNT_PROVISIONED' : 'SUB_ADMIN_PROVISIONED',
     targetEntity: 'User',
-    targetId: subUser._id.toString(),
-    details: { subAdminPermissions: perms, status: subUser.status },
+    targetId: acct._id.toString(),
+    details: {
+      role: acct.role,
+      accountType,
+      subAdminPermissions: acct.subAdminPermissions,
+      passwordUpdated: Boolean(passwordHash),
+      status: acct.status,
+    },
     ipAddress: req.ip || '127.0.0.1',
   });
 
@@ -792,12 +848,15 @@ export async function createOrUpdateSubAdmin(req: AuthenticatedRequest, res: Res
     success: true,
     data: {
       subAdmin: {
-        id: subUser._id.toString(),
-        name: subUser.name,
-        mobile: subUser.mobile,
-        role: subUser.role,
-        status: subUser.status,
-        subAdminPermissions: subUser.subAdminPermissions,
+        id: acct._id.toString(),
+        name: acct.name,
+        mobile: acct.mobile,
+        email: acct.email || '',
+        role: acct.role,
+        isSuperAdmin: accountType === 'OWNER_ADMIN',
+        accountType,
+        status: acct.status,
+        subAdminPermissions: acct.subAdminPermissions,
       },
     },
   });
@@ -806,39 +865,94 @@ export async function createOrUpdateSubAdmin(req: AuthenticatedRequest, res: Res
 export async function updateSubAdminPermissions(req: AuthenticatedRequest, res: Response): Promise<void> {
   const { id } = req.params;
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid Sub-Admin ID' } });
+    res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid Account ID' } });
     return;
   }
   const schema = z.object({
+    role: z.enum(['ADMIN', 'SUB_ADMIN']).optional(),
+    fullAccess: z.boolean().optional(),
     permissions: z.array(z.enum(SUB_ADMIN_PERMISSIONS)).optional(),
     status: z.enum(['ACTIVE', 'SUSPENDED']).optional(),
+    isActive: z.boolean().optional(),
+    newPassword: z.string().min(10, 'New password must be at least 10 characters').max(128).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid update payload' } });
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid update payload' },
+    });
     return;
   }
 
-  const user = await User.findOne({ _id: id, role: 'SUB_ADMIN' });
+  const user = await User.findOne({ _id: id, role: { $in: ['ADMIN', 'SUB_ADMIN'] } }).select('+passwordHash');
   if (!user) {
-    res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Sub-Admin not found' } });
+    res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Administrative account not found' } });
     return;
   }
 
+  if (user._id.equals(req.user!._id)) {
+    res.status(409).json({
+      success: false,
+      error: { code: 'SELF_MODIFICATION_BLOCKED', message: 'Cannot suspend or change role on your own active session.' },
+    });
+    return;
+  }
+
+  if (isDemoAdminUser(user)) {
+    res.status(403).json({
+      success: false,
+      error: { code: 'FORBIDDEN_DEMO_RESTRICTED', message: 'Use staging demo admin controls for demo account.' },
+    });
+    return;
+  }
+
+  if (parsed.data.role !== undefined) {
+    user.role = parsed.data.role;
+  }
   if (parsed.data.permissions !== undefined) {
     user.subAdminPermissions = Array.from(new Set(parsed.data.permissions));
   }
+  if (parsed.data.role === 'ADMIN' && parsed.data.fullAccess === true) {
+    user.subAdminPermissions = [];
+    user.metadata = { ...(user.metadata || {}), accountType: 'OWNER_ADMIN' };
+  } else if (parsed.data.role === 'ADMIN' && parsed.data.fullAccess === false) {
+    user.metadata = { ...(user.metadata || {}), accountType: 'SCOPED_ADMIN' };
+  } else if (parsed.data.role === 'SUB_ADMIN') {
+    user.metadata = { ...(user.metadata || {}), accountType: 'SUB_ADMIN' };
+  }
+
   if (parsed.data.status !== undefined) {
     user.status = parsed.data.status;
+  } else if (parsed.data.isActive !== undefined) {
+    user.status = parsed.data.isActive ? 'ACTIVE' : 'SUSPENDED';
   }
+
+  let passwordRotated = false;
+  if (parsed.data.newPassword) {
+    user.passwordHash = await hashPassword(parsed.data.newPassword);
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    passwordRotated = true;
+  }
+
   await user.save();
+  if (passwordRotated || user.status !== 'ACTIVE') {
+    await revokeAllUserSessions(user._id);
+  }
 
   await AdminAuditLog.create({
     adminId: req.user!._id,
-    action: 'SUB_ADMIN_UPDATED',
+    action: passwordRotated ? 'ADMIN_ACCOUNT_PASSWORD_ROTATED' : 'SUB_ADMIN_UPDATED',
     targetEntity: 'User',
     targetId: user._id.toString(),
-    details: { subAdminPermissions: user.subAdminPermissions, status: user.status },
+    details: {
+      role: user.role,
+      accountType: user.metadata?.accountType,
+      subAdminPermissions: user.subAdminPermissions,
+      status: user.status,
+      passwordRotated,
+    },
     ipAddress: req.ip || '127.0.0.1',
   });
 
@@ -849,6 +963,10 @@ export async function updateSubAdminPermissions(req: AuthenticatedRequest, res: 
         id: user._id.toString(),
         name: user.name,
         mobile: user.mobile,
+        email: user.email || '',
+        role: user.role,
+        isSuperAdmin: isSuperAdminUser(user),
+        accountType: user.metadata?.accountType || user.role,
         status: user.status,
         subAdminPermissions: user.subAdminPermissions,
       },

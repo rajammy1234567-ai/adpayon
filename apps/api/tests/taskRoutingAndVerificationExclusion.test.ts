@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { Server } from 'node:http';
 import mongoose, { Types } from 'mongoose';
 import { app } from '../src/app';
-import { User, Task } from '../src/models';
+import { User, Task, Campaign } from '../src/models';
 import { generateAccessToken } from '../src/services/tokenService';
-import { assertTestDatabaseIsolation } from '../src/testUtils/dbIsolation';
+import { assertTestDatabaseIsolation, TestOwnershipTracker } from '../src/testUtils/dbIsolation';
 import {
   resolveTaskNavigation,
   isLegacyModalAllowed,
@@ -18,11 +18,12 @@ describe('Phase 10.4C: Task Routing & Generic Verification Exclusion Regression 
   let baseUrl: string;
   let isSuiteBlocked = false;
   let blockReason = '';
+  const tracker = new TestOwnershipTracker();
 
   let testUserToken: string;
   const testUserId = new Types.ObjectId('6ad859805103f0ccee6479d5');
-  const articleTaskId = '6ad887d5afd0e39b6cd0b4a4';
-  const videoTaskId = '6ad85daab780b43f45236674';
+  let articleTaskId = '6ad887d5afd0e39b6cd0b4a4';
+  let videoTaskId = '6ad85daab780b43f45236674';
 
   before(async () => {
     // 1. Strict Database Isolation
@@ -43,18 +44,94 @@ describe('Phase 10.4C: Task Routing & Generic Verification Exclusion Regression 
       });
     });
 
-    // 3. Generate access token for existing physical Android tester user
-    const user = await User.findById(testUserId);
-    if (user) {
-      testUserToken = generateAccessToken({
-        userId: user._id.toString(),
-        role: user.role,
-        mobile: user.mobile!,
+    // 3. Resolve or provision isolated test user & tasks so tests never skip silently
+    let user = await User.findById(testUserId);
+    if (!user) {
+      const sfx = Math.floor(10000 + Math.random() * 90000);
+      user = await User.create({
+        mobile: `+9188${sfx}001`,
+        name: 'Routing Exclusion QA User',
+        passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$routingexclusiontest',
+        role: 'USER',
+        status: 'ACTIVE',
+        referralCode: `RTE${sfx}`,
+        metadata: { kycStatus: 'VERIFIED' },
       });
+      tracker.trackUser(user._id, user.mobile!);
+
+      const campaign = await Campaign.create({
+        name: 'Routing Exclusion Campaign',
+        advertiserName: 'Routing QA',
+        advertiserBudgetPaise: 500000,
+        authorizedAgreementRef: `AGR-RTE-${sfx}`,
+        webhookSecret: `routing_exclusion_secret_${sfx}`,
+        status: 'ACTIVE',
+        createdBy: user._id,
+      });
+      tracker.trackCampaign(campaign._id);
+
+      const articleTask = await Task.create({
+        campaignId: campaign._id,
+        title: 'Routing Article Task',
+        description: 'Routing & exclusion verification article task',
+        category: 'ARTICLE_READ',
+        verificationMethod: 'FIRST_PARTY_ACTION',
+        rewardPoints: 25,
+        totalCap: 50,
+        dailyCapPerUser: 1,
+        dwellTimeSeconds: 15,
+        status: 'PUBLISHED',
+        createdBy: user._id,
+        articleReadConfig: {
+          articleTitle: 'Routing Guide',
+          articleContent: 'Full security article content exceeding minimum character length requirement.',
+          minReadDurationSeconds: 15,
+          minScrollPercentage: 80,
+          comprehensionQuiz: {
+            enabled: true,
+            question: 'Which category does this test?',
+            options: ['A', 'B', 'C', 'D'],
+            correctOptionIndex: 0,
+            maxAttempts: 3,
+          },
+        },
+      });
+      tracker.trackTask(articleTask._id);
+      articleTaskId = articleTask._id.toString();
+
+      const videoTask = await Task.create({
+        campaignId: campaign._id,
+        title: 'Routing Video Task',
+        description: 'Routing & exclusion verification video task',
+        category: 'VIDEO_WATCH',
+        verificationMethod: 'FIRST_PARTY_ACTION',
+        rewardPoints: 50,
+        totalCap: 50,
+        dailyCapPerUser: 1,
+        dwellTimeSeconds: 15,
+        status: 'PUBLISHED',
+        createdBy: user._id,
+        videoWatchConfig: {
+          videoUrl: 'https://example.com/video.mp4',
+          videoDurationSeconds: 30,
+          requiredWatchSeconds: 15,
+        },
+      });
+      tracker.trackTask(videoTask._id);
+      videoTaskId = videoTask._id.toString();
     }
+
+    testUserToken = generateAccessToken({
+      userId: user._id.toString(),
+      role: user.role,
+      mobile: user.mobile!,
+    });
   });
 
   after(async () => {
+    if (!isSuiteBlocked) {
+      await tracker.safeCleanup();
+    }
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
@@ -138,7 +215,7 @@ describe('Phase 10.4C: Task Routing & Generic Verification Exclusion Regression 
   it('3.1 getTaskActionButtonLabel tailors label to category and state', () => {
     assert.equal(
       getTaskActionButtonLabel({ category: 'ARTICLE_READ', rewardPoints: 25, isEligible: true }),
-      'Read Article (+25 PTS)'
+      'Read News (+25 PTS)'
     );
     assert.equal(
       getTaskActionButtonLabel({
@@ -151,7 +228,7 @@ describe('Phase 10.4C: Task Routing & Generic Verification Exclusion Regression 
     );
     assert.equal(
       getTaskActionButtonLabel({ category: 'VIDEO_WATCH', rewardPoints: 50, isEligible: true }),
-      'Watch Video (+50 PTS)'
+      'Watch (+50 PTS)'
     );
     assert.equal(
       getTaskActionButtonLabel({
@@ -160,7 +237,7 @@ describe('Phase 10.4C: Task Routing & Generic Verification Exclusion Regression 
         hasActiveAssignment: true,
         isEligible: true,
       }),
-      'Resume Video 🎬'
+      'Watch (+50 PTS) 🎬'
     );
     assert.equal(
       getTaskActionButtonLabel({ category: 'IN_APP_ACTION', rewardPoints: 10, isEligible: true }),

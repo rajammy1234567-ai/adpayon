@@ -216,10 +216,12 @@ export interface PlatformMetrics {
 export interface AdminUser {
   id: string;
   mobile: string;
+  email?: string;
   name: string;
   role: 'ADMIN' | 'SUB_ADMIN';
   status: 'ACTIVE';
   referralCode: string;
+  isSuperAdmin?: boolean;
   isDemoAdmin?: boolean;
   permissions: string[];
   subAdminPermissions?: string[];

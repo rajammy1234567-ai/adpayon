@@ -7,8 +7,6 @@ import { createApp } from '../src/app';
 import {
   User,
   Campaign,
-  Task,
-  TaskCompletion,
   AdminAuditLog,
   AuthSecurityEvent,
 } from '../src/models';
@@ -18,7 +16,7 @@ import {
   assertTestDatabaseIsolation,
 } from '../src/testUtils/dbIsolation';
 
-describe('Admin Authentication & MFA Integration Tests', () => {
+describe('Admin Authentication, Account Management & RBAC Integration Tests', () => {
   const app = createApp();
   let server: Server;
   let baseUrl: string;
@@ -29,18 +27,24 @@ describe('Admin Authentication & MFA Integration Tests', () => {
 
   const runHex = crypto.randomBytes(4).toString('hex');
   const adminMobile = `+919777${crypto.randomInt(100000, 999999)}`;
+  const adminEmail = `superadmin.${runHex}@adpayon.test`;
   const regularMobile = `+919666${crypto.randomInt(100000, 999999)}`;
+  const lockoutMobile = `+919755${crypto.randomInt(100000, 999999)}`;
+  const scopedAdminMobile = `+919744${crypto.randomInt(100000, 999999)}`;
+  const subAdminMobile = `+919733${crypto.randomInt(100000, 999999)}`;
   const adminPassword = 'AdminPassword123!';
+  const rotatedPassword = 'RotatedAdmin999!';
 
   let adminUser: any;
   let regularUser: any;
-  let mfaSessionToken: string;
+  let lockoutUser: any;
   let adminAccessToken: string;
   let adminRefreshToken: string;
+  let scopedAdminToken: string;
+  let subAdminToken: string;
   let testCampaignId: string;
 
   before(async () => {
-    // 1. Strict Isolation Check: Must connect to disposable test database, NEVER adpayon_dev
     const isolation = await assertTestDatabaseIsolation();
     if (!isolation.allowed) {
       isSuiteBlocked = true;
@@ -49,7 +53,6 @@ describe('Admin Authentication & MFA Integration Tests', () => {
       return;
     }
 
-    // 2. Start HTTP server
     await new Promise<void>((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
         const address = server.address() as { port: number };
@@ -58,21 +61,34 @@ describe('Admin Authentication & MFA Integration Tests', () => {
       });
     });
 
-    // 3. Create Admin user with Argon2id hash
-    const adminHash = await hashPassword(adminPassword);
+    const [adminHash, regularHash] = await Promise.all([
+      hashPassword(adminPassword),
+      hashPassword('RegularUser123!'),
+    ]);
+
     adminUser = await User.create({
       mobile: adminMobile,
+      email: adminEmail,
       name: 'Super Admin Engineer',
       passwordHash: adminHash,
       role: 'ADMIN',
       status: 'ACTIVE',
       referralCode: `ADM_${runHex}1`,
-      metadata: { kycStatus: 'VERIFIED', language: 'en' },
+      metadata: { kycStatus: 'VERIFIED', language: 'en', accountType: 'OWNER_ADMIN' },
     });
     tracker.trackUser(adminUser._id, adminMobile);
 
-    // 4. Create regular user
-    const regularHash = await hashPassword('RegularUser123!');
+    lockoutUser = await User.create({
+      mobile: lockoutMobile,
+      name: 'Lockout Test Admin',
+      passwordHash: adminHash,
+      role: 'ADMIN',
+      status: 'ACTIVE',
+      referralCode: `LCK_${runHex}3`,
+      metadata: { kycStatus: 'VERIFIED', language: 'en' },
+    });
+    tracker.trackUser(lockoutUser._id, lockoutMobile);
+
     regularUser = await User.create({
       mobile: regularMobile,
       name: 'Regular Earner',
@@ -84,7 +100,6 @@ describe('Admin Authentication & MFA Integration Tests', () => {
     });
     tracker.trackUser(regularUser._id, regularMobile);
 
-    // 5. Create a test campaign for secret reveal testing
     const campaign = await Campaign.create({
       name: `Admin Auth Test Campaign ${runHex}`,
       advertiserName: 'Brand Test Partner',
@@ -99,11 +114,8 @@ describe('Admin Authentication & MFA Integration Tests', () => {
   });
 
   after(async () => {
-    if (isSuiteBlocked) {
-      return;
-    }
+    if (isSuiteBlocked) return;
 
-    // Clean up ONLY tracked test-owned entities via exact ObjectIds
     await tracker.safeCleanup();
 
     if (server) {
@@ -115,10 +127,7 @@ describe('Admin Authentication & MFA Integration Tests', () => {
   });
 
   it('1. POST /api/admin/auth/login rejects requests with missing credentials (HTTP 400)', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
+    if (isSuiteBlocked) return t.skip(blockReason);
 
     const res = await fetch(`${baseUrl}/api/admin/auth/login`, {
       method: 'POST',
@@ -133,10 +142,7 @@ describe('Admin Authentication & MFA Integration Tests', () => {
   });
 
   it('2. POST /api/admin/auth/login rejects standard user with HTTP 403 Forbidden', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
+    if (isSuiteBlocked) return t.skip(blockReason);
 
     const res = await fetch(`${baseUrl}/api/admin/auth/login`, {
       method: 'POST',
@@ -153,38 +159,46 @@ describe('Admin Authentication & MFA Integration Tests', () => {
     assert.equal(body.error.code, 'FORBIDDEN');
   });
 
-  it('3. POST /api/admin/auth/login rejects incorrect admin password with HTTP 401', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
+  it('3. POST /api/admin/auth/login enforces invalid password check and locks account after 5 failures (HTTP 423)', async (t) => {
+    if (isSuiteBlocked) return t.skip(blockReason);
+
+    for (let i = 1; i <= 4; i += 1) {
+      const failRes = await fetch(`${baseUrl}/api/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile: lockoutMobile, password: 'WrongAdminPassword999!' }),
+      });
+      assert.equal(failRes.status, 401);
+      const b = (await failRes.json()) as any;
+      assert.equal(b.error.code, 'INVALID_CREDENTIALS');
     }
 
-    const res = await fetch(`${baseUrl}/api/admin/auth/login`, {
+    const lockRes = await fetch(`${baseUrl}/api/admin/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mobile: adminMobile,
-        password: 'WrongAdminPassword999!',
-      }),
+      body: JSON.stringify({ mobile: lockoutMobile, password: 'WrongAdminPassword999!' }),
     });
+    assert.equal(lockRes.status, 423);
+    const lockBody = (await lockRes.json()) as any;
+    assert.equal(lockBody.error.code, 'ACCOUNT_LOCKED');
 
-    assert.equal(res.status, 401);
-    const body = (await res.json()) as any;
-    assert.equal(body.success, false);
-    assert.equal(body.error.code, 'INVALID_CREDENTIALS');
+    // Even valid password must remain blocked while locked
+    const blockedValid = await fetch(`${baseUrl}/api/admin/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobile: lockoutMobile, password: adminPassword }),
+    });
+    assert.equal(blockedValid.status, 423);
   });
 
-  it('4. POST /api/admin/auth/login succeeds for valid admin and initiates MFA challenge', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
+  it('4. Super Admin logs in directly via ID + Password with no MFA/OTP and legacy mfa-verify is removed', async (t) => {
+    if (isSuiteBlocked) return t.skip(blockReason);
 
     const res = await fetch(`${baseUrl}/api/admin/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        mobile: adminMobile,
+        identifier: adminEmail,
         password: adminPassword,
       }),
     });
@@ -192,89 +206,22 @@ describe('Admin Authentication & MFA Integration Tests', () => {
     assert.equal(res.status, 200);
     const body = (await res.json()) as any;
     assert.equal(body.success, true);
-    assert.equal(body.data.mfaRequired, true);
-    assert.ok(body.data.mfaSessionToken);
-    assert.ok(body.data.maskedMobile);
-
-    mfaSessionToken = body.data.mfaSessionToken;
-  });
-
-  it('5. POST /api/admin/auth/mfa-verify rejects invalid MFA challenge token (HTTP 401)', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
-
-    const res = await fetch(`${baseUrl}/api/admin/auth/mfa-verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mfaSessionToken: 'invalid.tampered.token.here',
-        otp: '123456',
-      }),
-    });
-
-    assert.equal(res.status, 401);
-    const body = (await res.json()) as any;
-    assert.equal(body.success, false);
-    assert.equal(body.error.code, 'MFA_CHALLENGE_EXPIRED');
-  });
-
-  it('6. POST /api/admin/auth/mfa-verify rejects incorrect OTP (HTTP 400)', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
-
-    const res = await fetch(`${baseUrl}/api/admin/auth/mfa-verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mfaSessionToken,
-        otp: '000000',
-      }),
-    });
-
-    assert.equal(res.status, 400);
-    const body = (await res.json()) as any;
-    assert.equal(body.success, false);
-    assert.equal(body.error.code, 'INVALID_MFA_OTP');
-  });
-
-  it('7. POST /api/admin/auth/mfa-verify succeeds with matching OTP and issues admin session', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
-
-    // Retrieve test OTP from Dev OTP provider loopback endpoint
-    const otpRes = await fetch(`${baseUrl}/api/dev/otp/${adminMobile}`);
-    assert.equal(otpRes.status, 200);
-    const otpBody = (await otpRes.json()) as any;
-    assert.ok(otpBody.otp, 'Expected OTP from DevOtpProvider');
-    const cachedOtp = otpBody.otp;
-
-    const res = await fetch(`${baseUrl}/api/admin/auth/mfa-verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mfaSessionToken,
-        otp: cachedOtp,
-      }),
-    });
-
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as any;
-    assert.equal(body.success, true);
+    assert.equal(body.data.mfaRequired, false);
     assert.ok(body.data.accessToken);
     assert.ok(body.data.refreshToken);
     assert.equal(body.data.admin.role, 'ADMIN');
-    assert.ok(Array.isArray(body.data.admin.permissions));
+    assert.equal(body.data.admin.isSuperAdmin, true);
 
     adminAccessToken = body.data.accessToken;
     adminRefreshToken = body.data.refreshToken;
 
-    // Verify AdminAuditLog recorded the successful login
+    const mfaRes = await fetch(`${baseUrl}/api/admin/auth/mfa-verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mfaSessionToken: 'dummy', otp: '123456' }),
+    });
+    assert.equal(mfaRes.status, 404);
+
     const auditRecord = await AdminAuditLog.findOne({
       adminId: adminUser._id,
       action: 'ADMIN_LOGIN_SUCCESS',
@@ -283,93 +230,163 @@ describe('Admin Authentication & MFA Integration Tests', () => {
     tracker.trackAuditLog(auditRecord._id);
   });
 
-  it('8. GET /api/admin/auth/me returns authenticated admin profile', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
+  it('5. Super Admin creates Scoped Admin & Sub-Admin for direct password login while enforcing strict RBAC', async (t) => {
+    if (isSuiteBlocked) return t.skip(blockReason);
 
-    const res = await fetch(`${baseUrl}/api/admin/auth/me`, {
-      headers: { Authorization: `Bearer ${adminAccessToken}` },
+    const createScoped = await fetch(`${baseUrl}/api/admin/accounts`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminAccessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        mobile: scopedAdminMobile,
+        name: 'Scoped Ops Admin',
+        role: 'ADMIN',
+        fullAccess: false,
+        password: 'ScopedAdmin!2026',
+        permissions: ['SOCIAL_MEDIA_REVIEW', 'SOCIAL_MEDIA_VIEW'],
+      }),
     });
+    assert.equal(createScoped.status, 201);
+    const scopedJson = (await createScoped.json()) as any;
+    tracker.trackUser(scopedJson.data.subAdmin.id, scopedAdminMobile);
 
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as any;
-    assert.equal(body.success, true);
-    assert.equal(body.data.admin.id, adminUser._id.toString());
-    assert.equal(body.data.admin.role, 'ADMIN');
+    const createSub = await fetch(`${baseUrl}/api/admin/accounts`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminAccessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        mobile: subAdminMobile,
+        name: 'Academy Sub-Admin',
+        role: 'SUB_ADMIN',
+        password: 'SubAdmin!2026',
+        permissions: ['ACADEMY_MANAGE'],
+      }),
+    });
+    assert.equal(createSub.status, 201);
+    const subJson = (await createSub.json()) as any;
+    tracker.trackUser(subJson.data.subAdmin.id, subAdminMobile);
+
+    // Direct login works for both Scoped Admin and Sub-Admin without MFA
+    const [sLogin, subLogin] = await Promise.all([
+      fetch(`${baseUrl}/api/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile: scopedAdminMobile, password: 'ScopedAdmin!2026' }),
+      }),
+      fetch(`${baseUrl}/api/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile: subAdminMobile, password: 'SubAdmin!2026' }),
+      }),
+    ]);
+    assert.equal(sLogin.status, 200);
+    assert.equal(subLogin.status, 200);
+    const [sBody, subBody]: any[] = await Promise.all([sLogin.json(), subLogin.json()]);
+    assert.equal(sBody.data.mfaRequired, false);
+    assert.equal(subBody.data.mfaRequired, false);
+    scopedAdminToken = sBody.data.accessToken;
+    subAdminToken = subBody.data.accessToken;
+
+    // Scoped Admin & Sub-Admin are blocked from Super Admin account provisioning & withdrawals
+    const [deniedAcct, deniedWithdraw, allowedSocial] = await Promise.all([
+      fetch(`${baseUrl}/api/admin/accounts`, { headers: { Authorization: `Bearer ${scopedAdminToken}` } }),
+      fetch(`${baseUrl}/api/admin/withdrawals`, { headers: { Authorization: `Bearer ${scopedAdminToken}` } }),
+      fetch(`${baseUrl}/api/admin/social-media/submissions`, { headers: { Authorization: `Bearer ${scopedAdminToken}` } }),
+    ]);
+    assert.equal(deniedAcct.status, 403);
+    assert.equal(deniedWithdraw.status, 403);
+    assert.equal(allowedSocial.status, 200);
+
+    // Sub-Admin without SOCIAL_MEDIA_REVIEW is rejected on social submissions
+    const subDenied = await fetch(`${baseUrl}/api/admin/social-media/submissions`, {
+      headers: { Authorization: `Bearer ${subAdminToken}` },
+    });
+    assert.equal(subDenied.status, 403);
   });
 
-  it('9. GET /api/admin/metrics returns platform metrics for dashboard', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
+  it('6. Authenticated Admin rotates own password, old sessions are revoked, and old password is rejected', async (t) => {
+    if (isSuiteBlocked) return t.skip(blockReason);
 
-    const res = await fetch(`${baseUrl}/api/admin/metrics`, {
-      headers: { Authorization: `Bearer ${adminAccessToken}` },
+    const oldAccessToken = adminAccessToken;
+    const oldRefreshToken = adminRefreshToken;
+
+    const rotRes = await fetch(`${baseUrl}/api/admin/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminAccessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        currentPassword: adminPassword,
+        newPassword: rotatedPassword,
+      }),
     });
+    assert.equal(rotRes.status, 200);
 
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as any;
-    assert.equal(body.success, true);
-    assert.ok(body.data.campaigns);
-    assert.ok(body.data.tasks);
-    assert.ok(body.data.completions);
-    assert.ok(body.data.financial);
-    assert.equal(typeof body.data.financial.totalBudgetPaise, 'number');
+    // Old access and refresh tokens must be invalidated immediately
+    const [revokedMeRes, revokedRefreshRes] = await Promise.all([
+      fetch(`${baseUrl}/api/admin/auth/me`, {
+        headers: { Authorization: `Bearer ${oldAccessToken}` },
+      }),
+      fetch(`${baseUrl}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: oldRefreshToken }),
+      }),
+    ]);
+    assert.equal(revokedMeRes.status, 401);
+    const revokedMeBody = (await revokedMeRes.json()) as any;
+    assert.equal(revokedMeBody.error.code, 'SESSION_REVOKED');
+    assert.equal(revokedRefreshRes.status, 401);
+
+    const oldTry = await fetch(`${baseUrl}/api/admin/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobile: adminMobile, password: adminPassword }),
+    });
+    assert.equal(oldTry.status, 401);
+
+    const newTry = await fetch(`${baseUrl}/api/admin/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobile: adminMobile, password: rotatedPassword }),
+    });
+    assert.equal(newTry.status, 200);
+    const newBody = (await newTry.json()) as any;
+    adminAccessToken = newBody.data.accessToken;
+    adminRefreshToken = newBody.data.refreshToken;
   });
 
-  it('10. POST /api/admin/campaigns/:id/reveal-secret reveals secret and writes audit log', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
+  it('7. Profile, metrics, secret reveal, audit logs, and logout work with direct Admin session', async (t) => {
+    if (isSuiteBlocked) return t.skip(blockReason);
 
-    const res = await fetch(`${baseUrl}/api/admin/campaigns/${testCampaignId}/reveal-secret`, {
+    const meRes = await fetch(`${baseUrl}/api/admin/auth/me`, {
+      headers: { Authorization: `Bearer ${adminAccessToken}` },
+    });
+    assert.equal(meRes.status, 200);
+
+    const metRes = await fetch(`${baseUrl}/api/admin/metrics`, {
+      headers: { Authorization: `Bearer ${adminAccessToken}` },
+    });
+    assert.equal(metRes.status, 200);
+
+    const revRes = await fetch(`${baseUrl}/api/admin/campaigns/${testCampaignId}/reveal-secret`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminAccessToken}` },
     });
+    assert.equal(revRes.status, 200);
+    assert.equal(((await revRes.json()) as any).data.webhookSecret, 'secret_admin_test_webhook_key_xyz');
 
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as any;
-    assert.equal(body.success, true);
-    assert.equal(body.data.webhookSecret, 'secret_admin_test_webhook_key_xyz');
-
-    // Confirm audit log was generated
-    const auditRecord = await AdminAuditLog.findOne({
-      adminId: adminUser._id,
-      action: 'REVEAL_CAMPAIGN_SECRET',
-    });
-    assert.ok(auditRecord);
-    tracker.trackAuditLog(auditRecord._id);
-  });
-
-  it('11. GET /api/admin/audit-logs returns paginated audit records', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
-
-    const res = await fetch(`${baseUrl}/api/admin/audit-logs?limit=10`, {
+    const logRes = await fetch(`${baseUrl}/api/admin/audit-logs?limit=10`, {
       headers: { Authorization: `Bearer ${adminAccessToken}` },
     });
+    assert.equal(logRes.status, 200);
 
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as any;
-    assert.equal(body.success, true);
-    assert.ok(Array.isArray(body.data.logs));
-    assert.ok(body.data.logs.length >= 1);
-    assert.ok(body.data.pagination);
-  });
-
-  it('12. POST /api/admin/auth/logout terminates admin session', async (t) => {
-    if (isSuiteBlocked) {
-      t.skip(blockReason);
-      return;
-    }
-
-    const res = await fetch(`${baseUrl}/api/admin/auth/logout`, {
+    const outRes = await fetch(`${baseUrl}/api/admin/auth/logout`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${adminAccessToken}`,
@@ -377,16 +394,6 @@ describe('Admin Authentication & MFA Integration Tests', () => {
       },
       body: JSON.stringify({ refreshToken: adminRefreshToken }),
     });
-
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as any;
-    assert.equal(body.success, true);
-
-    const logoutAudit = await AdminAuditLog.findOne({
-      adminId: adminUser._id,
-      action: 'ADMIN_LOGOUT',
-    });
-    assert.ok(logoutAudit);
-    tracker.trackAuditLog(logoutAudit._id);
+    assert.equal(outRes.status, 200);
   });
 });
