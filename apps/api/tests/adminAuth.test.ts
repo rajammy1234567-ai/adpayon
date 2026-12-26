@@ -11,6 +11,7 @@ import {
   AuthSecurityEvent,
 } from '../src/models';
 import { hashPassword } from '../src/services/passwordService';
+import { generateAccessToken } from '../src/services/tokenService';
 import {
   TestOwnershipTracker,
   assertTestDatabaseIsolation,
@@ -308,11 +309,24 @@ describe('Admin Authentication, Account Management & RBAC Integration Tests', ()
     assert.equal(subDenied.status, 403);
   });
 
-  it('6. Authenticated Admin rotates own password, old sessions are revoked, and old password is rejected', async (t) => {
+  it('6. Authenticated Admin rotates own password, old sessions and legacy tokens without sv are revoked, and old password is rejected', async (t) => {
     if (isSuiteBlocked) return t.skip(blockReason);
 
     const oldAccessToken = adminAccessToken;
     const oldRefreshToken = adminRefreshToken;
+
+    const meBeforeRes = await fetch(`${baseUrl}/api/admin/auth/me`, {
+      headers: { Authorization: `Bearer ${oldAccessToken}` },
+    });
+    assert.equal(meBeforeRes.status, 200);
+    const superAdminId = ((await meBeforeRes.json()) as any).data.admin.id as string;
+
+    // Simulate a legacy token lacking the `sv` claim before password rotation
+    const legacyAdminToken = generateAccessToken({
+      userId: superAdminId,
+      role: 'ADMIN',
+      mobile: adminMobile,
+    });
 
     const rotRes = await fetch(`${baseUrl}/api/admin/auth/change-password`, {
       method: 'POST',
@@ -327,10 +341,13 @@ describe('Admin Authentication, Account Management & RBAC Integration Tests', ()
     });
     assert.equal(rotRes.status, 200);
 
-    // Old access and refresh tokens must be invalidated immediately
-    const [revokedMeRes, revokedRefreshRes] = await Promise.all([
+    // Old access, legacy token without sv, and refresh tokens must all be invalidated immediately
+    const [revokedMeRes, legacyPostRes, revokedRefreshRes] = await Promise.all([
       fetch(`${baseUrl}/api/admin/auth/me`, {
         headers: { Authorization: `Bearer ${oldAccessToken}` },
+      }),
+      fetch(`${baseUrl}/api/admin/auth/me`, {
+        headers: { Authorization: `Bearer ${legacyAdminToken}` },
       }),
       fetch(`${baseUrl}/api/auth/refresh`, {
         method: 'POST',
@@ -341,6 +358,8 @@ describe('Admin Authentication, Account Management & RBAC Integration Tests', ()
     assert.equal(revokedMeRes.status, 401);
     const revokedMeBody = (await revokedMeRes.json()) as any;
     assert.equal(revokedMeBody.error.code, 'SESSION_REVOKED');
+    assert.equal(legacyPostRes.status, 401);
+    assert.equal(((await legacyPostRes.json()) as any).error.code, 'SESSION_REVOKED');
     assert.equal(revokedRefreshRes.status, 401);
 
     const oldTry = await fetch(`${baseUrl}/api/admin/auth/login`, {

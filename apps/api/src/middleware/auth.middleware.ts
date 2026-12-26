@@ -53,7 +53,11 @@ export async function requireAuth(
     return;
   }
 
-  if (typeof payload.sv === 'number' && payload.sv !== (user.sessionVersion || 0)) {
+  const currentSessionVersion = user.sessionVersion || 0;
+  if (
+    (currentSessionVersion > 0 && payload.sv !== currentSessionVersion) ||
+    (typeof payload.sv === 'number' && payload.sv !== currentSessionVersion)
+  ) {
     res.status(401).json({
       success: false,
       error: { code: 'SESSION_REVOKED', message: 'Session was revoked after password rotation. Please sign in again.' },
