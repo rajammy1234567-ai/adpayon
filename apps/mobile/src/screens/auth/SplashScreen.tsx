@@ -1,32 +1,40 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  Image,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as ExpoSplashScreen from 'expo-splash-screen';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useTranslation } from 'react-i18next';
-import { AdpayonLogo } from '../../components/ui/AdpayonLogo';
 import { THEME } from '../../constants/theme';
 import { RootStackParamList } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Splash'>;
 
+const OFFICIAL_LOGO = require('../../../assets/logo-full.png');
+
 export const SplashScreen: React.FC<Props> = () => {
-  const { t } = useTranslation();
   const { initializeAuth, sessionRestoreError, isLoading, logout } = useAuthStore();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.95)).current;
+
+  const handleLayoutRoot = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      ExpoSplashScreen.hideAsync().catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 280,
+        duration: 240,
         useNativeDriver: true,
       }),
       Animated.spring(scaleAnim, {
@@ -40,14 +48,19 @@ export const SplashScreen: React.FC<Props> = () => {
   }, [fadeAnim, scaleAnim, initializeAuth]);
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={handleLayoutRoot}>
       <Animated.View
         style={[
           styles.content,
           { opacity: fadeAnim, transform: [{ scale: scaleAnim }] },
         ]}
       >
-        <AdpayonLogo size="lg" showTagline tagline={t('common.tagline')} />
+        <Image
+          source={OFFICIAL_LOGO}
+          style={styles.logoImage}
+          resizeMode="contain"
+          accessibilityLabel="AdPayOn - Earn With Every Referral"
+        />
 
         {sessionRestoreError ? (
           <View style={styles.retryCard}>
@@ -98,6 +111,10 @@ const styles = StyleSheet.create({
   content: {
     alignItems: 'center',
     width: '100%',
+  },
+  logoImage: {
+    width: 240,
+    height: 260,
   },
   retryCard: {
     marginTop: 28,

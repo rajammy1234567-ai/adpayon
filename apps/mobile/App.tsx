@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { AppState, AppStateStatus, Platform } from 'react-native';
+import * as ExpoSplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
@@ -7,6 +8,10 @@ import './src/i18n';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { FeedbackHost } from './src/components/ui/FeedbackHost';
 import { AdProvider } from './src/components/ads/AdProvider';
+
+if (Platform.OS !== 'web') {
+  ExpoSplashScreen.preventAutoHideAsync().catch(() => {});
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {

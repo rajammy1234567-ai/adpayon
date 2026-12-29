@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
+import * as ExpoSplashScreen from 'expo-splash-screen';
 import { DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { THEME } from '../constants/theme';
@@ -114,7 +115,15 @@ export const RootNavigator: React.FC = () => {
   }, [isAuthenticated]);
 
   return (
-    <NavigationContainer ref={navigationRef} theme={AppNavTheme}>
+    <NavigationContainer
+      ref={navigationRef}
+      theme={AppNavTheme}
+      onReady={() => {
+        if (Platform.OS !== 'web') {
+          ExpoSplashScreen.hideAsync().catch(() => {});
+        }
+      }}
+    >
       <Stack.Navigator
         screenOptions={{
           headerShown: false,
