@@ -72,21 +72,7 @@ export const ProfileSettingsScreen: React.FC = () => {
   };
 
   const handleDeleteAccount = () => {
-    appAlert(
-      'Delete Account',
-      'क्या आप अपना account और सारा data स्थायी रूप से delete करना चाहते हैं? यह क्रिया वापस नहीं की जा सकती।',
-      [
-        { text: 'रद्द करें', style: 'cancel' },
-        {
-          text: 'Delete Permanently',
-          style: 'destructive',
-          onPress: async () => {
-            useDemoStore.getState().exitDemoMode();
-            await logout();
-          },
-        },
-      ]
-    );
+    navigation.navigate('DeleteAccount');
   };
 
   const menuSections: MenuSection[] = [

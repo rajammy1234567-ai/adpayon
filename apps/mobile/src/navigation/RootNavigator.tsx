@@ -32,6 +32,7 @@ import { AboutUsScreen } from '../screens/profile/AboutUsScreen';
 import { ContactUsScreen } from '../screens/profile/ContactUsScreen';
 import { TermsConditionsScreen } from '../screens/profile/TermsConditionsScreen';
 import { PrivacyPolicyScreen } from '../screens/profile/PrivacyPolicyScreen';
+import { DeleteAccountScreen } from '../screens/profile/DeleteAccountScreen';
 import { QuizLeaderboardScreen } from '../screens/quiz/QuizLeaderboardScreen';
 import { ReferralInviteScreen } from '../screens/referral/ReferralInviteScreen';
 import { MobileRechargeScreen } from '../screens/utility/MobileRechargeScreen';
@@ -132,6 +133,7 @@ export const RootNavigator: React.FC = () => {
             <Stack.Screen name="Signup" component={SignupScreen} />
             <Stack.Screen name="TermsConditions" component={TermsConditionsScreen} />
             <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
+            <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
             {!isProduction ? (
               <Stack.Screen name="StagingReviewer" component={StagingReviewerScreen} />
             ) : null}
@@ -152,6 +154,7 @@ export const RootNavigator: React.FC = () => {
             <Stack.Screen name="ContactUs" component={ContactUsScreen} />
             <Stack.Screen name="TermsConditions" component={TermsConditionsScreen} />
             <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
+            <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
             <Stack.Screen name="ReferralInvite" component={ReferralInviteScreen} />
             <Stack.Screen name="QuizLeaderboard" component={QuizLeaderboardScreen} />
             <Stack.Screen name="DailyQuiz" component={DailyQuizScreen} />

@@ -152,33 +152,41 @@ export async function rotateAuthSession(
   ipAddress?: string
 ): Promise<RotateSessionResult> {
   const tokenHash = hashRefreshToken(rawRefreshToken);
+  const now = new Date();
 
-  const session = await AuthSession.findOne({ refreshTokenHash: tokenHash });
+  // Atomically claim and revoke the active refresh token so concurrent requests
+  // cannot both rotate the same token and trigger a false-positive reuse alert.
+  const session = await AuthSession.findOneAndUpdate(
+    { refreshTokenHash: tokenHash, revokedAt: null },
+    { $set: { revokedAt: now } },
+    { new: false }
+  );
+
   if (!session) {
-    return { success: false, reason: 'INVALID_TOKEN' };
-  }
+    const existing = await AuthSession.findOne({ refreshTokenHash: tokenHash });
+    if (!existing) {
+      return { success: false, reason: 'INVALID_TOKEN' };
+    }
 
-  // 1. REUSE DETECTION: If this token was already revoked or replaced, revoke entire family!
-  if (session.revokedAt !== null) {
+    // 1. REUSE DETECTION: If this token was already revoked or replaced, revoke entire family!
     logger.warn(
-      { familyId: session.familyId, userId: session.userId },
+      { familyId: existing.familyId, userId: existing.userId },
       'SECURITY ALERT: Revoked refresh token reuse detected! Invalidating session family.'
     );
 
-    // Invalidate all sessions sharing this family lineage
     await AuthSession.updateMany(
-      { familyId: session.familyId },
-      { $set: { revokedAt: new Date() } }
+      { familyId: existing.familyId },
+      { $set: { revokedAt: now } }
     );
 
-    const user = await User.findById(session.userId);
+    const user = await User.findById(existing.userId);
     await AuthSecurityEvent.create({
-      userId: session.userId,
+      userId: existing.userId,
       mobile: user?.mobile || 'unknown',
       eventType: 'TOKEN_REUSE_DETECTED',
       ipAddress,
       userAgent,
-      metadata: { familyId: session.familyId },
+      metadata: { familyId: existing.familyId },
     });
 
     return { success: false, reason: 'TOKEN_REUSE_DETECTED' };
@@ -189,17 +197,13 @@ export async function rotateAuthSession(
     return { success: false, reason: 'TOKEN_EXPIRED' };
   }
 
-  // 3. User account status check
+  // 3. User account status & deletion check
   const user = await User.findById(session.userId);
-  if (!user || user.status !== 'ACTIVE') {
+  if (!user || user.status !== 'ACTIVE' || user.metadata?.accountDeleted === true) {
     return { success: false, reason: 'USER_NOT_ACTIVE' };
   }
 
-  // 4. Mark current session revoked/replaced
-  session.revokedAt = new Date();
-  await session.save();
-
-  // 5. Issue new session in the same token family
+  // 4. Issue new session in the same token family
   const newTokens = await createAuthSession(
     user._id,
     user.role,

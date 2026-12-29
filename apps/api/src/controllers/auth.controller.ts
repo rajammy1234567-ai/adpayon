@@ -2,13 +2,14 @@ import { Request, Response } from 'express';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { User, IUser } from '../models';
+import { User, IUser, AuthSecurityEvent, DevicePushToken, OTPChallenge, WithdrawalRequest } from '../models';
 import { hashPassword, verifyPassword } from '../services/passwordService';
 import { createAndSendOtp, verifyOtpChallenge } from '../services/otpService';
 import {
   createAuthSession,
   rotateAuthSession,
   revokeAuthSessionByToken,
+  revokeAllUserSessions,
   generateRegistrationToken,
   verifyRegistrationToken,
 } from '../services/tokenService';
@@ -1395,4 +1396,571 @@ export async function updateProfile(req: AuthenticatedRequest, res: Response): P
   } catch (err: any) {
     res.status(500).json({ success: false, error: { message: err.message || 'Failed to update profile.' } });
   }
+}
+
+const PROTECTED_ADMIN_ACCOUNT_TYPES = new Set([
+  'OWNER_ADMIN',
+  'CLIENT_ADMIN',
+  'SCOPED_ADMIN',
+  'CLIENT_DEMO_ADMIN',
+]);
+
+function isProtectedAdminAccount(user: IUser): boolean {
+  if (user.role !== 'USER') return true;
+  const acctType = String(user.metadata?.accountType || '');
+  return PROTECTED_ADMIN_ACCOUNT_TYPES.has(acctType);
+}
+
+const deleteAccountConfirmSchema = z.object({
+  otp: z.string().trim().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+  requestId: z.string().trim().min(1).max(100).optional(),
+  confirmDeletion: z.literal(true),
+  userId: z.string().optional(),
+  mobile: z.string().optional(),
+});
+
+/**
+ * POST /api/auth/account/delete/send-otp
+ * Dispatches a dedicated ACCOUNT_DELETION OTP bound to the authenticated customer.
+ */
+export async function sendAccountDeletionOtp(req: AuthenticatedRequest, res: Response): Promise<void> {
+  const user = req.user;
+  if (!user || user.metadata?.accountDeleted === true) {
+    res.status(401).json({
+      success: false,
+      error: { code: 'UNAUTHORIZED', message: 'Authenticated customer session required.' },
+    });
+    return;
+  }
+
+  if (isProtectedAdminAccount(user)) {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'ADMIN_ACCOUNT_PROTECTED',
+        message: 'Administrative accounts cannot be deleted through customer self-service.',
+      },
+    });
+    return;
+  }
+
+  if (req.body?.userId && String(req.body.userId) !== user._id.toString()) {
+    res.status(403).json({
+      success: false,
+      error: { code: 'CROSS_ACCOUNT_FORBIDDEN', message: 'Cannot request account deletion for another user.' },
+    });
+    return;
+  }
+
+  if (req.body?.mobile) {
+    try {
+      const requestedMobile = normalizeIndianMobile(String(req.body.mobile));
+      if (requestedMobile !== user.mobile) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'CROSS_ACCOUNT_FORBIDDEN', message: 'OTP can only be sent to your verified mobile number.' },
+        });
+        return;
+      }
+    } catch {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_MOBILE', message: 'Invalid mobile number format.' },
+      });
+      return;
+    }
+  }
+
+  if (!user.mobile || !user.mobileVerified) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'VERIFIED_MOBILE_REQUIRED',
+        message: 'A verified mobile number is required to delete your account.',
+      },
+    });
+    return;
+  }
+
+  const pendingWithdrawals = await WithdrawalRequest.countDocuments({
+    userId: user._id,
+    status: { $in: ['REQUESTED', 'UNDER_REVIEW', 'APPROVED', 'PROCESSING'] },
+  });
+  if (pendingWithdrawals > 0) {
+    res.status(409).json({
+      success: false,
+      error: {
+        code: 'PENDING_WITHDRAWAL_EXISTS',
+        message: 'You have a pending withdrawal request. Please wait until it is resolved before deleting your account.',
+      },
+    });
+    return;
+  }
+
+  const result = await createAndSendOtp(user.mobile, 'ACCOUNT_DELETION', req.ip, {
+    userId: user._id,
+  });
+
+  if (!result.success) {
+    const status =
+      result.errorCode === 'OTP_COOLDOWN_ACTIVE' ||
+      result.errorCode === 'OTP_IN_FLIGHT' ||
+      result.errorCode === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
+      result.errorCode === 'OTP_DAILY_LIMIT_EXCEEDED'
+        ? 429
+        : 503;
+
+    res.status(status).json({
+      success: false,
+      error: {
+        code: result.errorCode || 'OTP_DISPATCH_FAILED',
+        message: result.error || 'Failed to send deletion verification code.',
+        ...(result.retryAfterSeconds ? { retryAfterSeconds: result.retryAfterSeconds } : {}),
+      },
+    });
+    return;
+  }
+
+  const canDiscloseTestOtp = isStagingTestAllowed(user.mobile);
+
+  res.status(200).json({
+    success: true,
+    message: 'Account deletion verification code sent to your registered mobile number.',
+    data: {
+      mobile: user.mobile,
+      requestId: result.requestId,
+      cooldownSeconds: result.cooldownSeconds ?? 60,
+      ...(canDiscloseTestOtp && result.rawOtp ? { testOtp: result.rawOtp } : {}),
+    },
+  });
+}
+
+/**
+ * POST /api/auth/account/delete
+ * Permanently deletes/anonymizes the authenticated customer account after OTP verification,
+ * revoking all sessions and push tokens while preserving immutable financial & referral integrity.
+ */
+export async function deleteCustomerAccount(req: AuthenticatedRequest, res: Response): Promise<void> {
+  const user = req.user;
+  if (!user || user.metadata?.accountDeleted === true) {
+    res.status(401).json({
+      success: false,
+      error: { code: 'UNAUTHORIZED', message: 'Authenticated customer session required.' },
+    });
+    return;
+  }
+
+  if (isProtectedAdminAccount(user)) {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'ADMIN_ACCOUNT_PROTECTED',
+        message: 'Administrative accounts cannot be deleted through customer self-service.',
+      },
+    });
+    return;
+  }
+
+  const parsed = deleteAccountConfirmSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: parsed.error.issues[0]?.message || 'Valid 6-digit OTP and confirmation are required.',
+      },
+    });
+    return;
+  }
+
+  if (parsed.data.userId && parsed.data.userId !== user._id.toString()) {
+    res.status(403).json({
+      success: false,
+      error: { code: 'CROSS_ACCOUNT_FORBIDDEN', message: 'Cannot delete another user account.' },
+    });
+    return;
+  }
+
+  if (parsed.data.mobile) {
+    try {
+      const requestedMobile = normalizeIndianMobile(parsed.data.mobile);
+      if (requestedMobile !== user.mobile) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'CROSS_ACCOUNT_FORBIDDEN', message: 'Cannot delete another user account.' },
+        });
+        return;
+      }
+    } catch {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_MOBILE', message: 'Invalid mobile number format.' },
+      });
+      return;
+    }
+  }
+
+  if (!user.mobile || !user.mobileVerified) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'VERIFIED_MOBILE_REQUIRED',
+        message: 'A verified mobile number is required to delete your account.',
+      },
+    });
+    return;
+  }
+
+  const pendingWithdrawals = await WithdrawalRequest.countDocuments({
+    userId: user._id,
+    status: { $in: ['REQUESTED', 'UNDER_REVIEW', 'APPROVED', 'PROCESSING'] },
+  });
+  if (pendingWithdrawals > 0) {
+    res.status(409).json({
+      success: false,
+      error: {
+        code: 'PENDING_WITHDRAWAL_EXISTS',
+        message: 'You have a pending withdrawal request. Please wait until it is resolved before deleting your account.',
+      },
+    });
+    return;
+  }
+
+  const verifyResult = await verifyOtpChallenge(
+    user.mobile,
+    parsed.data.otp,
+    'ACCOUNT_DELETION',
+    req.ip,
+    parsed.data.requestId,
+    { userId: user._id }
+  );
+
+  if (!verifyResult.success) {
+    if (verifyResult.reason === 'MAX_ATTEMPTS_EXCEEDED') {
+      res.status(429).json({
+        success: false,
+        error: {
+          code: 'MAX_ATTEMPTS_EXCEEDED',
+          message: 'Maximum verification attempts exceeded. Please request a new deletion code.',
+        },
+      });
+      return;
+    }
+    if (verifyResult.reason === 'INVALID_OTP') {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'INVALID_OTP',
+          message: 'Invalid deletion verification code entered.',
+          attemptsRemaining: verifyResult.attemptsRemaining,
+        },
+      });
+      return;
+    }
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'EXPIRED_OR_NOT_FOUND',
+        message: 'Deletion verification code has expired or was not requested for this operation.',
+      },
+    });
+    return;
+  }
+
+  const originalMobile = user.mobile;
+  const now = new Date();
+  const unusablePasswordHash = await hashPassword(crypto.randomBytes(48).toString('hex'));
+
+  // Anonymize PII while keeping immutable _id, referralCode, sponsorId, ancestors, and financial ledger intact
+  await User.updateOne(
+    { _id: user._id, role: 'USER' },
+    {
+      $set: {
+        name: 'Deleted User',
+        status: 'BANNED',
+        passwordHash: unusablePasswordHash,
+        mobileVerified: false,
+        mobileVerifiedAt: null,
+        subAdminPermissions: [],
+        'metadata.accountDeleted': true,
+        'metadata.deletedAt': now,
+        'metadata.accountType': 'DELETED_USER',
+        'metadata.kycStatus': 'NOT_SUBMITTED',
+      },
+      $unset: {
+        mobile: 1,
+        email: 1,
+        'metadata.kycDetails': 1,
+      },
+    }
+  );
+
+  await Promise.all([
+    revokeAllUserSessions(user._id),
+    DevicePushToken.deleteMany({ userId: user._id }),
+    OTPChallenge.updateMany(
+      { $or: [{ userId: user._id }, { mobile: originalMobile }] },
+      { $set: { consumed: true } }
+    ),
+    AuthSecurityEvent.create({
+      userId: user._id,
+      eventType: 'ACCOUNT_DELETED',
+      mobile: '[REDACTED_DELETED]',
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      metadata: {
+        retainedFinancialRecords: true,
+        referralTreePreserved: true,
+        deletedAt: now.toISOString(),
+      },
+    }),
+  ]);
+
+  res.status(200).json({
+    success: true,
+    message: 'Your ADPAYON account has been permanently deleted.',
+    data: {
+      deletedAt: now.toISOString(),
+      retainedRecordsDisclosure:
+        'Immutable financial ledger entries, withdrawal records, and anonymized referral tree IDs are retained strictly for legal, tax, and anti-fraud compliance.',
+    },
+  });
+}
+
+/**
+ * POST /api/privacy/delete-account/send-otp
+ * Genuine external web deletion OTP request for customers without app access.
+ * Protected against Admin deletion, pending withdrawals, and unverified accounts.
+ */
+export async function sendWebAccountDeletionOtp(req: Request, res: Response): Promise<void> {
+  const rawMobile = String(req.body?.mobile || '').trim();
+  let normalizedMobile: string;
+  try {
+    normalizedMobile = normalizeIndianMobile(rawMobile);
+  } catch (err: any) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_MOBILE', message: err.message || 'Valid +91 mobile number is required.' },
+    });
+    return;
+  }
+
+  const user = await User.findOne({ mobile: normalizedMobile });
+  if (!user || user.metadata?.accountDeleted === true) {
+    res.status(404).json({
+      success: false,
+      error: { code: 'ACCOUNT_NOT_FOUND', message: 'No active customer account found for this mobile number.' },
+    });
+    return;
+  }
+
+  if (isProtectedAdminAccount(user)) {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'ADMIN_ACCOUNT_PROTECTED',
+        message: 'Administrative accounts cannot be deleted through customer self-service.',
+      },
+    });
+    return;
+  }
+
+  if (user.status !== 'ACTIVE' || !user.mobileVerified) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VERIFIED_MOBILE_REQUIRED', message: 'Account is not active or mobile is not verified.' },
+    });
+    return;
+  }
+
+  const pendingWithdrawals = await WithdrawalRequest.countDocuments({
+    userId: user._id,
+    status: { $in: ['REQUESTED', 'UNDER_REVIEW', 'APPROVED', 'PROCESSING'] },
+  });
+  if (pendingWithdrawals > 0) {
+    res.status(409).json({
+      success: false,
+      error: {
+        code: 'PENDING_WITHDRAWAL_EXISTS',
+        message: 'Pending withdrawal requests must be resolved before account deletion.',
+      },
+    });
+    return;
+  }
+
+  const result = await createAndSendOtp(normalizedMobile, 'ACCOUNT_DELETION', req.ip, {
+    userId: user._id,
+  });
+
+  if (!result.success) {
+    const status =
+      result.errorCode === 'OTP_COOLDOWN_ACTIVE' ||
+      result.errorCode === 'OTP_IN_FLIGHT' ||
+      result.errorCode === 'OTP_HOURLY_LIMIT_EXCEEDED' ||
+      result.errorCode === 'OTP_DAILY_LIMIT_EXCEEDED'
+        ? 429
+        : 503;
+    res.status(status).json({
+      success: false,
+      error: {
+        code: result.errorCode || 'OTP_DISPATCH_FAILED',
+        message: result.error || 'Failed to dispatch deletion verification OTP.',
+        ...(result.retryAfterSeconds ? { retryAfterSeconds: result.retryAfterSeconds } : {}),
+      },
+    });
+    return;
+  }
+
+  const canDiscloseTestOtp = isStagingTestAllowed(normalizedMobile);
+  res.status(200).json({
+    success: true,
+    message: 'Deletion verification OTP sent to your registered mobile number.',
+    data: {
+      mobile: normalizedMobile,
+      requestId: result.requestId,
+      cooldownSeconds: result.cooldownSeconds ?? 60,
+      ...(canDiscloseTestOtp && result.rawOtp ? { testOtp: result.rawOtp } : {}),
+    },
+  });
+}
+
+/**
+ * POST /api/privacy/delete-account/confirm
+ * Confirms external web account deletion using the dedicated ACCOUNT_DELETION OTP.
+ */
+export async function confirmWebAccountDeletion(req: Request, res: Response): Promise<void> {
+  const schema = z.object({
+    mobile: z.string().trim().min(10).max(16),
+    otp: z.string().trim().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+    requestId: z.string().trim().min(1).max(100).optional(),
+    confirmDeletion: z.literal(true),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid deletion request.' },
+    });
+    return;
+  }
+
+  let normalizedMobile: string;
+  try {
+    normalizedMobile = normalizeIndianMobile(parsed.data.mobile);
+  } catch (err: any) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_MOBILE', message: err.message },
+    });
+    return;
+  }
+
+  const user = await User.findOne({ mobile: normalizedMobile });
+  if (!user || user.metadata?.accountDeleted === true) {
+    res.status(404).json({
+      success: false,
+      error: { code: 'ACCOUNT_NOT_FOUND', message: 'No active customer account found for this mobile number.' },
+    });
+    return;
+  }
+
+  if (isProtectedAdminAccount(user)) {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'ADMIN_ACCOUNT_PROTECTED',
+        message: 'Administrative accounts cannot be deleted through customer self-service.',
+      },
+    });
+    return;
+  }
+
+  const pendingWithdrawals = await WithdrawalRequest.countDocuments({
+    userId: user._id,
+    status: { $in: ['REQUESTED', 'UNDER_REVIEW', 'APPROVED', 'PROCESSING'] },
+  });
+  if (pendingWithdrawals > 0) {
+    res.status(409).json({
+      success: false,
+      error: {
+        code: 'PENDING_WITHDRAWAL_EXISTS',
+        message: 'Pending withdrawal requests must be resolved before account deletion.',
+      },
+    });
+    return;
+  }
+
+  const verifyResult = await verifyOtpChallenge(
+    normalizedMobile,
+    parsed.data.otp,
+    'ACCOUNT_DELETION',
+    req.ip,
+    parsed.data.requestId,
+    { userId: user._id }
+  );
+
+  if (!verifyResult.success) {
+    res.status(verifyResult.reason === 'MAX_ATTEMPTS_EXCEEDED' ? 429 : 400).json({
+      success: false,
+      error: {
+        code: verifyResult.reason || 'INVALID_OTP',
+        message: 'Invalid or expired deletion verification code.',
+      },
+    });
+    return;
+  }
+
+  const now = new Date();
+  const unusablePasswordHash = await hashPassword(crypto.randomBytes(48).toString('hex'));
+
+  await User.updateOne(
+    { _id: user._id, role: 'USER' },
+    {
+      $set: {
+        name: 'Deleted User',
+        status: 'BANNED',
+        passwordHash: unusablePasswordHash,
+        mobileVerified: false,
+        mobileVerifiedAt: null,
+        subAdminPermissions: [],
+        'metadata.accountDeleted': true,
+        'metadata.deletedAt': now,
+        'metadata.accountType': 'DELETED_USER',
+        'metadata.kycStatus': 'NOT_SUBMITTED',
+      },
+      $unset: {
+        mobile: 1,
+        email: 1,
+        'metadata.kycDetails': 1,
+      },
+    }
+  );
+
+  await Promise.all([
+    revokeAllUserSessions(user._id),
+    DevicePushToken.deleteMany({ userId: user._id }),
+    OTPChallenge.updateMany(
+      { $or: [{ userId: user._id }, { mobile: normalizedMobile }] },
+      { $set: { consumed: true } }
+    ),
+    AuthSecurityEvent.create({
+      userId: user._id,
+      eventType: 'ACCOUNT_DELETED',
+      mobile: '[REDACTED_DELETED]',
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      metadata: {
+        channel: 'WEB_PORTAL',
+        retainedFinancialRecords: true,
+        referralTreePreserved: true,
+        deletedAt: now.toISOString(),
+      },
+    }),
+  ]);
+
+  res.status(200).json({
+    success: true,
+    message: 'Your ADPAYON account has been permanently deleted.',
+    data: { deletedAt: now.toISOString() },
+  });
 }

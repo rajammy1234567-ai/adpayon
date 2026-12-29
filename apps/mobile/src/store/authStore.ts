@@ -9,7 +9,14 @@ import {
   logoutApi,
   mapBackendUserToProfile,
 } from '../services/api/auth.api';
-import { setAccessToken } from '../services/api/client';
+import {
+  ApiError,
+  getAccessToken,
+  isTransientConnectivityError,
+  performTokenRefresh,
+  registerSessionInvalidatedHandler,
+  setAccessToken,
+} from '../services/api/client';
 import {
   clearRefreshToken,
   getRefreshToken,
@@ -22,57 +29,90 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   isInitialized: boolean;
+  sessionRestoreError: string | null;
   initializeAuth: () => Promise<boolean>;
   setAuthSession: (backendUser: BackendUser, tokens: AuthTokens) => Promise<void>;
   login: (user: UserProfile, token: string) => void;
   logout: () => Promise<void>;
+  clearLocalSession: () => Promise<void>;
   updateUser: (patch: Partial<UserProfile>) => void;
   unlockDashboard: () => void;
 }
 
-export const useAuthStore = create<AuthState>((set, get) => ({
+export const useAuthStore = create<AuthState>((set, get) => {
+  registerSessionInvalidatedHandler(() => {
+    set({
+      user: null,
+      token: null,
+      isAuthenticated: false,
+      isLoading: false,
+      isInitialized: true,
+      sessionRestoreError: null,
+    });
+  });
+
+  return {
   user: null,
   token: null,
   isAuthenticated: false,
   isLoading: true,
   isInitialized: false,
+  sessionRestoreError: null,
 
   /**
    * Initializes authentication state on app launch by rehydrating the refresh
    * token from hardware-backed secure storage and validating against the backend.
+   * Preserves valid refresh tokens on transient network/timeout/429/5xx errors.
    */
   initializeAuth: async () => {
-    set({ isLoading: true });
-    const minSplashDelay = new Promise((resolve) => setTimeout(resolve, 1000));
+    set({ isLoading: true, sessionRestoreError: null });
     try {
       const persistedRefreshToken = await getRefreshToken();
       if (!persistedRefreshToken) {
-        await minSplashDelay;
         set({
           user: null,
           token: null,
           isAuthenticated: false,
           isLoading: false,
           isInitialized: true,
+          sessionRestoreError: null,
         });
         return false;
       }
 
-      // Validate session and retrieve live profile from backend (triggers refresh under the hood if required)
+      if (!getAccessToken()) {
+        const refreshedAccessToken = await performTokenRefresh();
+        if (!refreshedAccessToken) {
+          await clearRefreshToken();
+          setAccessToken(null);
+          set({
+            user: null,
+            token: null,
+            isAuthenticated: false,
+            isLoading: false,
+            isInitialized: true,
+            sessionRestoreError: null,
+          });
+          return false;
+        }
+      }
+
+      // Validate session and retrieve live profile from backend
       const profileResponse = await getProfileApi();
-      await minSplashDelay;
       if (profileResponse.success && profileResponse.data?.user) {
         const userProfile = mapBackendUserToProfile(profileResponse.data.user);
         set({
           user: userProfile,
+          token: getAccessToken(),
           isAuthenticated: true,
           isLoading: false,
           isInitialized: true,
+          sessionRestoreError: null,
         });
         return true;
       }
 
-      // If profile could not be validated, clean up stale tokens
+      // Definitive invalid profile response
       await clearRefreshToken();
       setAccessToken(null);
       set({
@@ -81,11 +121,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAuthenticated: false,
         isLoading: false,
         isInitialized: true,
+        sessionRestoreError: null,
       });
       return false;
-    } catch {
-      await minSplashDelay;
-      // In case of network failure or invalid session during rehydration
+    } catch (err: any) {
+      if (isTransientConnectivityError(err)) {
+        // Keep refresh token intact; allow user to retry without forcing OTP login
+        set({
+          isLoading: false,
+          isInitialized: false,
+          sessionRestoreError:
+            err instanceof ApiError
+              ? err.message
+              : 'Unable to reach AdPayOn server. Please check your connection and try again.',
+        });
+        return false;
+      }
+
+      // Definitive auth rejection (401/403/deleted/suspended)
       await clearRefreshToken();
       setAccessToken(null);
       set({
@@ -94,6 +147,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAuthenticated: false,
         isLoading: false,
         isInitialized: true,
+        sessionRestoreError: null,
       });
       return false;
     }
@@ -115,6 +169,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isAuthenticated: true,
       isLoading: false,
       isInitialized: true,
+      sessionRestoreError: null,
     });
   },
 
@@ -129,6 +184,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isAuthenticated: true,
       isLoading: false,
       isInitialized: true,
+      sessionRestoreError: null,
+    });
+  },
+
+  /**
+   * Clears local credentials, profile, and cached wallet without calling backend logout
+   * (used after permanent account deletion).
+   */
+  clearLocalSession: async () => {
+    useWalletStore.getState().reset();
+    await clearRefreshToken();
+    setAccessToken(null);
+    set({
+      user: null,
+      token: null,
+      isAuthenticated: false,
+      isLoading: false,
+      isInitialized: true,
+      sessionRestoreError: null,
     });
   },
 
@@ -154,6 +228,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAuthenticated: false,
         isLoading: false,
         isInitialized: true,
+        sessionRestoreError: null,
       });
     }
   },
@@ -174,7 +249,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           }
         : null,
     })),
-}));
+  };
+});
 
 if (typeof window !== 'undefined') {
   (window as any).__authStore = useAuthStore;

@@ -1,11 +1,18 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type OtpPurpose = 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET' | 'ADMIN_MFA' | 'AUTH';
+export type OtpPurpose =
+  | 'REGISTRATION'
+  | 'LOGIN'
+  | 'PASSWORD_RESET'
+  | 'ADMIN_MFA'
+  | 'AUTH'
+  | 'ACCOUNT_DELETION';
 
 export interface IOTPChallenge extends Document {
   _id: Types.ObjectId;
   mobile: string;
   purpose: OtpPurpose;
+  userId?: Types.ObjectId | null;
   requestId: string;
   otpHash: string;
   attempts: number;
@@ -24,8 +31,13 @@ const otpChallengeSchema = new Schema<IOTPChallenge>(
     },
     purpose: {
       type: String,
-      enum: ['REGISTRATION', 'LOGIN', 'PASSWORD_RESET', 'ADMIN_MFA', 'AUTH'],
+      enum: ['REGISTRATION', 'LOGIN', 'PASSWORD_RESET', 'ADMIN_MFA', 'AUTH', 'ACCOUNT_DELETION'],
       required: [true, 'OTP purpose is required'],
+    },
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
     },
     requestId: {
       type: String,

@@ -1,4 +1,9 @@
 import { Router, Request, Response } from 'express';
+import {
+  sendWebAccountDeletionOtp,
+  confirmWebAccountDeletion,
+} from '../controllers/auth.controller';
+import { authRateLimiter, otpRateLimiter } from '../middleware/rateLimiters';
 
 export const privacyRouter = Router();
 
@@ -275,23 +280,99 @@ const ACCOUNT_DELETION_HTML = `<!DOCTYPE html>
       <li>Financial ledger transaction history for completed monetary withdrawals is retained for up to 5 years strictly to fulfill mandatory Prevention of Money Laundering Act (PMLA 2002) and tax compliance regulations. Retained records are kept in encrypted, access-restricted cold storage and never used for marketing.</li>
     </ul>
 
-    <h2>Submit Web Deletion Request</h2>
-    <form action="/api/users/delete-account-public" method="POST">
+    <h2>Submit External Deletion Request (OTP Verified)</h2>
+    <p><strong>In-App Option:</strong> Open AdPayOn and go to <strong>Profile &rarr; Delete Account Permanently</strong>.</p>
+    <p><strong>Web Option:</strong> Enter your registered mobile number below to verify via OTP and permanently delete your account outside the app.</p>
+
+    <div id="web-del-step1">
       <div class="form-group">
         <label for="mobile">Registered Mobile Number (+91 format):</label>
-        <input type="tel" id="mobile" name="mobile" placeholder="+91XXXXXXXXXX" required>
+        <input type="tel" id="mobile" placeholder="+919876543210" required>
       </div>
+      <button type="button" id="send-otp-btn">Send Deletion Verification OTP</button>
+    </div>
+
+    <div id="web-del-step2" style="display:none; margin-top: 20px;">
       <div class="form-group">
-        <label for="reason">Reason for Account Deletion (Optional):</label>
-        <textarea id="reason" name="reason" rows="3" placeholder="Let us know why you are leaving..."></textarea>
+        <label for="otp">6-Digit Deletion OTP:</label>
+        <input type="text" id="otp" maxlength="6" placeholder="Enter 6-digit OTP" required>
       </div>
       <div class="form-group">
         <label>
-          <input type="checkbox" required> I understand that this action is permanent and cannot be undone.
+          <input type="checkbox" id="confirm-check"> I understand that this action is permanent and cannot be undone.
         </label>
       </div>
-      <button type="submit">Permanently Delete My Account & Data</button>
-    </form>
+      <button type="button" id="confirm-del-btn">Permanently Delete My Account &amp; Data</button>
+    </div>
+
+    <p id="web-del-status" style="margin-top: 14px; font-weight: 600;"></p>
+
+    <script>
+      (function () {
+        var requestId = null;
+        var statusEl = document.getElementById('web-del-status');
+        var sendBtn = document.getElementById('send-otp-btn');
+        var confirmBtn = document.getElementById('confirm-del-btn');
+        sendBtn.addEventListener('click', function () {
+          var mobile = document.getElementById('mobile').value.trim();
+          statusEl.textContent = 'Sending verification OTP...';
+          fetch('/api/privacy/delete-account/send-otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mobile: mobile })
+          })
+            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+            .then(function (res) {
+              if (!res.ok) {
+                statusEl.style.color = '#f87171';
+                statusEl.textContent = (res.d && res.d.error && res.d.error.message) || 'Could not send OTP.';
+                return;
+              }
+              requestId = res.d && res.d.data ? res.d.data.requestId : null;
+              document.getElementById('web-del-step2').style.display = 'block';
+              statusEl.style.color = '#10b981';
+              statusEl.textContent = 'OTP sent. Enter the 6-digit code to confirm permanent deletion.';
+            })
+            .catch(function () {
+              statusEl.style.color = '#f87171';
+              statusEl.textContent = 'Network error. Please try again.';
+            });
+        });
+
+        confirmBtn.addEventListener('click', function () {
+          var mobile = document.getElementById('mobile').value.trim();
+          var otp = document.getElementById('otp').value.trim();
+          var checked = document.getElementById('confirm-check').checked;
+          if (!checked) {
+            statusEl.style.color = '#f87171';
+            statusEl.textContent = 'Please check the confirmation box.';
+            return;
+          }
+          statusEl.textContent = 'Processing permanent deletion...';
+          fetch('/api/privacy/delete-account/confirm', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mobile: mobile, otp: otp, requestId: requestId, confirmDeletion: true })
+          })
+            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+            .then(function (res) {
+              if (!res.ok) {
+                statusEl.style.color = '#f87171';
+                statusEl.textContent = (res.d && res.d.error && res.d.error.message) || 'Deletion failed.';
+                return;
+              }
+              document.getElementById('web-del-step1').style.display = 'none';
+              document.getElementById('web-del-step2').style.display = 'none';
+              statusEl.style.color = '#10b981';
+              statusEl.textContent = 'Your ADPAYON account has been permanently deleted.';
+            })
+            .catch(function () {
+              statusEl.style.color = '#f87171';
+              statusEl.textContent = 'Network error. Please try again.';
+            });
+        });
+      })();
+    </script>
 
     <p style="margin-top: 30px; text-align: center; font-size: 0.9rem;">
       Need assistance? Contact our Data Privacy Officer at <a href="mailto:privacy@adpayon.com">privacy@adpayon.com</a>.<br>
@@ -306,7 +387,13 @@ privacyRouter.get(['/privacy', '/privacy-policy', '/api/privacy'], (_req: Reques
   res.send(PRIVACY_POLICY_HTML);
 });
 
-privacyRouter.get(['/privacy/delete-account', '/api/privacy/delete-account'], (_req: Request, res: Response) => {
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.send(ACCOUNT_DELETION_HTML);
-});
+privacyRouter.get(
+  ['/privacy/delete-account', '/api/privacy/delete-account', '/account-deletion', '/api/account-deletion'],
+  (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(ACCOUNT_DELETION_HTML);
+  }
+);
+
+privacyRouter.post('/api/privacy/delete-account/send-otp', otpRateLimiter, sendWebAccountDeletionOtp);
+privacyRouter.post('/api/privacy/delete-account/confirm', authRateLimiter, confirmWebAccountDeletion);

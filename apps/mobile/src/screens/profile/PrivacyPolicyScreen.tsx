@@ -31,22 +31,22 @@ export const PrivacyPolicyScreen: React.FC = () => {
         <View style={styles.card}>
           <Text style={styles.title}>1. Data We Collect</Text>
           <Text style={styles.text}>
-            हम केवल खाता बनाने, सुरक्षा और भुगतान वितरण के लिए आवश्यक जानकारी जैसे नाम, मोबाइल नंबर, ईमेल और KYC पहचान पत्र एकत्र करते हैं।
+            We collect only the information required for OTP-based account security and platform features: your name, verified +91 mobile number, optional email, optional KYC verification details, push notification device token (if permitted), and task/learning activity.
           </Text>
 
-          <Text style={styles.title}>2. How We Use Your Data</Text>
+          <Text style={styles.title}>2. Promotional Points, Referrals & Payouts</Text>
           <Text style={styles.text}>
-            आपकी व्यक्तिगत जानकारी का उपयोग केवल आपके खाते के संचालन, रेफरल ट्रैकिंग, धोखाधड़ी की रोकथाम और सीधे भुगतान करने के लिए किया जाता है। हम कभी भी आपका डेटा किसी तीसरे पक्ष को नहीं बेचते।
+            Promotional points earned from daily attendance, learning courses, games, or social media tasks are non-cash platform rewards and do not convert automatically into INR or USD cash. Real-money INR/USD payout integrations remain disabled until authorized payment partners and compliance checks are active. Financial product listings are informational previews only.
           </Text>
 
-          <Text style={styles.title}>3. Data Security & DPDP Compliance</Text>
+          <Text style={styles.title}>3. Advertising Status</Text>
           <Text style={styles.text}>
-            हम भारतीय डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम (DPDP Act) का पूर्ण पालन करते हैं। सभी डेटा 256-बिट एन्क्रिप्शन के साथ सुरक्षित सर्वर पर संग्रहीत किए जाते हैं।
+            Third-party AdMob advertising is currently disabled in this build. No live advertisements are served, and no ad-view rewards are offered.
           </Text>
 
-          <Text style={styles.title}>4. Account Deletion Right</Text>
+          <Text style={styles.title}>4. Permanent Account Deletion & Retention</Text>
           <Text style={styles.text}>
-            उपयोगकर्ता किसी भी समय अपने प्रोफाइल सेटिंग्स में जाकर अपने खाते और संबंधित व्यक्तिगत डेटा को स्थायी रूप से हटाने का अनुरोध कर सकते हैं।
+            You can permanently delete your account anytime inside the app via Profile → Delete Account Permanently (verified via dedicated OTP) or online at https://adpayon-client-api.onrender.com/account-deletion. Personal profile details, active sessions, and push tokens are removed, while immutable financial ledger entries and anonymized referral tree IDs are retained strictly for legal, tax, and anti-fraud compliance.
           </Text>
         </View>
       </ScrollView>

@@ -26,16 +26,30 @@ export function setAccessToken(token: string | null): void {
 
 // Single-flight refresh coordination to prevent concurrent token rotation race conditions
 let activeRefreshPromise: Promise<string | null> | null = null;
+let sessionInvalidatedHandler: (() => void) | null = null;
+
+export function registerSessionInvalidatedHandler(handler: () => void): void {
+  sessionInvalidatedHandler = handler;
+}
 
 export interface RequestOptions extends RequestInit {
   requiresAuth?: boolean;
   skipRefreshOn401?: boolean;
 }
 
+export function isTransientConnectivityError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500;
+  }
+  return false;
+}
+
 /**
  * Executes token refresh via single-flight promise.
+ * Never clears persisted refresh tokens on transient network errors, timeouts, 429, or 5xx.
+ * Clears tokens ONLY on definitive auth rejection (401/403/invalid token).
  */
-async function performTokenRefresh(): Promise<string | null> {
+export async function performTokenRefresh(): Promise<string | null> {
   if (activeRefreshPromise) {
     return activeRefreshPromise;
   }
@@ -50,19 +64,38 @@ async function performTokenRefresh(): Promise<string | null> {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), API_REQUEST_TIMEOUT_MS);
 
-      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ refreshToken: persistedRefreshToken }),
-        signal: controller.signal,
-      }).finally(() => clearTimeout(timeoutId));
+      let response: Response;
+      try {
+        response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ refreshToken: persistedRefreshToken }),
+          signal: controller.signal,
+        });
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          throw new ApiError(408, 'REQUEST_TIMEOUT', 'Connection timed out while restoring your session.');
+        }
+        throw new ApiError(0, 'NETWORK_ERROR', 'Unable to reach AdPayOn server. Please check your internet connection.');
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      if (response.status === 429 || response.status >= 500) {
+        throw new ApiError(
+          response.status,
+          'TEMPORARY_UNAVAILABLE',
+          'AdPayOn server is temporarily busy. Please try again in a moment.'
+        );
+      }
 
       if (!response.ok) {
-        // Refresh token revoked, expired, or reuse detected
+        // Refresh token definitively rejected (401/403/400): revoked, expired, deleted, or reuse detected
         await clearRefreshToken();
         setAccessToken(null);
+        sessionInvalidatedHandler?.();
         return null;
       }
 
@@ -84,8 +117,6 @@ async function performTokenRefresh(): Promise<string | null> {
         return newAccessToken;
       }
 
-      return null;
-    } catch {
       return null;
     } finally {
       activeRefreshPromise = null;

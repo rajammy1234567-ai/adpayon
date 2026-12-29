@@ -8,7 +8,8 @@ export type AuthEventType =
   | 'OTP_VERIFIED'
   | 'OTP_FAILED'
   | 'LOGOUT'
-  | 'PASSWORD_RESET';
+  | 'PASSWORD_RESET'
+  | 'ACCOUNT_DELETED';
 
 export interface IAuthSecurityEvent extends Document {
   _id: Types.ObjectId;
@@ -40,6 +41,7 @@ const authSecurityEventSchema = new Schema<IAuthSecurityEvent>(
         'OTP_FAILED',
         'LOGOUT',
         'PASSWORD_RESET',
+        'ACCOUNT_DELETED',
       ],
     },
     mobile: {

@@ -167,6 +167,14 @@ const userSchema = new Schema<IUser>(
         type: Boolean,
         default: false,
       },
+      accountDeleted: {
+        type: Boolean,
+        default: false,
+      },
+      deletedAt: {
+        type: Date,
+        default: null,
+      },
     },
   },
   {

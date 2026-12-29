@@ -40,6 +40,7 @@ export type RootStackParamList = {
   ContactUs: undefined;
   TermsConditions: undefined;
   PrivacyPolicy: undefined;
+  DeleteAccount: undefined;
   OfferDetails: { offerId: string; slug?: string; refCode?: string };
   CampaignDetail: { bannerId: string; initialBanner?: any };
   ReferralInvite: undefined;

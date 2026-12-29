@@ -269,3 +269,27 @@ export async function getProfileApi(): Promise<GetProfileResponse> {
   });
 }
 
+export async function sendAccountDeletionOtpApi(): Promise<SendOtpResponse> {
+  return apiClient<SendOtpResponse>('/auth/account/delete/send-otp', {
+    method: 'POST',
+    body: JSON.stringify({}),
+    requiresAuth: true,
+  });
+}
+
+export async function deleteCustomerAccountApi(payload: {
+  otp: string;
+  requestId?: string;
+  confirmDeletion: true;
+}): Promise<{
+  success: boolean;
+  message: string;
+  data?: { deletedAt: string; retainedRecordsDisclosure: string };
+}> {
+  return apiClient('/auth/account/delete', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    requiresAuth: true,
+  });
+}
+

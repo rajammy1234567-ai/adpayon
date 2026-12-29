@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { Types } from 'mongoose';
 import { OTPChallenge, OtpPurpose, AuthSecurityEvent, OtpRateLimit } from '../models';
 import { getSmsProvider } from './sms';
 import { env } from '../config/env';
@@ -60,7 +61,7 @@ export async function createAndSendOtp(
   mobile: string,
   purpose: OtpPurpose,
   ipAddress?: string,
-  options: { skipRateLimit?: boolean } = {}
+  options: { skipRateLimit?: boolean; userId?: Types.ObjectId } = {}
 ): Promise<SendOtpResult> {
   const now = new Date();
   const inFlightUntil = new Date(now.getTime() + IN_FLIGHT_LOCK_MS);
@@ -169,6 +170,7 @@ export async function createAndSendOtp(
       const challengeDoc = await OTPChallenge.create({
         mobile,
         purpose,
+        userId: options.userId || null,
         requestId,
         otpHash,
         attempts: 0,
@@ -238,7 +240,16 @@ export async function createAndSendOtp(
     const requestId = crypto.randomUUID();
     const otpHash = computeOtpHash(mobile, rawOtp, purpose);
     const expiresAt = new Date(now.getTime() + OTP_EXPIRY_MS);
-    await OTPChallenge.create({ mobile, purpose, requestId, otpHash, attempts: 0, consumed: false, expiresAt });
+    await OTPChallenge.create({
+      mobile,
+      purpose,
+      userId: options.userId || null,
+      requestId,
+      otpHash,
+      attempts: 0,
+      consumed: false,
+      expiresAt,
+    });
 
     const provider = getSmsProvider();
     const sendResult = await provider.sendOtp(mobile, rawOtp, purpose);
@@ -288,14 +299,16 @@ export async function verifyOtpChallenge(
   candidateOtp: string,
   purpose: OtpPurpose,
   ipAddress?: string,
-  requestId?: string
+  requestId?: string,
+  options: { userId?: Types.ObjectId } = {}
 ): Promise<VerifyOtpResult> {
   const now = new Date();
 
-  // 1. Find unconsumed and unexpired challenge bound to mobile, purpose, and optional requestId
+  // 1. Find unconsumed and unexpired challenge bound to mobile, purpose, optional userId, and optional requestId
   const challenge = await OTPChallenge.findOne({
     mobile,
     purpose,
+    ...(options.userId ? { userId: options.userId } : {}),
     ...(requestId ? { requestId } : {}),
     consumed: false,
     expiresAt: { $gt: now },

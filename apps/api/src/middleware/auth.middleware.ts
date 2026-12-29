@@ -45,6 +45,14 @@ export async function requireAuth(
     return;
   }
 
+  if (user.metadata?.accountDeleted === true) {
+    res.status(401).json({
+      success: false,
+      error: { code: 'ACCOUNT_DELETED', message: 'This account has been permanently deleted.' },
+    });
+    return;
+  }
+
   if (user.status !== 'ACTIVE') {
     res.status(403).json({
       success: false,
